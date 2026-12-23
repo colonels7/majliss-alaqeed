@@ -220,6 +220,12 @@
             <input id="stealth-toggle" type="checkbox">
           </label>
         </div>
+        <div class="card">
+          <h3>كلمة مرور المالك</h3>
+          <label class="form-label" for="owner-password-new">كلمة مرور جديدة</label>
+          <input id="owner-password-new" class="form-control" type="password" autocomplete="new-password">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-change-owner-password" style="margin-top:8px">تغيير كلمة مرور المالك</button>
+        </div>
         <div class="card"><h3>إدارة الغرف</h3><div id="owner-rooms" class="form-row" style="margin-top:8px"></div></div>
         <div class="card">
           <h3>تحديد المواقع</h3>
@@ -411,6 +417,24 @@
 
     function normalizeUsername(rawUsername) {
       return String(rawUsername ?? '').trim().normalize('NFKC').toLowerCase();
+    }
+
+    function normalizeOwnerPassword(rawPassword) {
+      return String(rawPassword ?? "").trim().normalize("NFKC");
+    }
+
+    async function sha256Hex(value) {
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+      return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    }
+
+    async function getOwnerPasswordHash() {
+      const snapshot = await get(ref(state.rtdb, "config/ownerAuthHash"));
+      const hash = snapshot.val();
+      if (typeof hash !== "string" || !/^[0-9a-f]{64}$/i.test(hash)) {
+        throw new Error("لم يتم إعداد تجزئة كلمة مرور المالك في Firebase.");
+      }
+      return hash.toLowerCase();
     }
 
     async function firebaseAuthPassword(rawPassword) {
@@ -1034,12 +1058,8 @@
       const rawUsername = $("login-username").value;
       const username = String(rawUsername ?? "").trim();
       const normalizedUsername = normalizeUsername(rawUsername);
-      const password = $("login-secret").value;
-      const ownerQuick = normalizedUsername === "العقيد_أدمن" && password === "العقيد_2026#9";
-      if (normalizedUsername === "العقيد_أدمن" && !ownerQuick) {
-        showLoginError("كلمة مرور المالك غير مطابقة.");
-        return;
-      }
+      let password = $("login-secret").value;
+      let ownerQuick = false;
       const secretKey = $("login-key").value;
       const room = $("login-room").value;
       $("login-error").classList.add("hidden");
@@ -1048,6 +1068,14 @@
       state.loginInProgress = true;
       submitButton.disabled = true;
       try {
+        if (normalizedUsername === "العقيد_أدمن") {
+          password = normalizeOwnerPassword(password);
+          if (await sha256Hex(password) !== await getOwnerPasswordHash()) {
+            showLoginError("كلمة مرور المالك غير مطابقة.");
+            return;
+          }
+          ownerQuick = true;
+        }
         const authPassword = await firebaseAuthPassword(password);
         let credential;
         try {
@@ -1119,6 +1147,32 @@
         await onDisconnect(ref(state.rtdb, `rooms/${state.room}/presence/${state.userId}`)).remove();
       }
       showToast(state.stealth ? "تم تفعيل وضع التخفي والمراقبة" : "تم إلغاء وضع التخفي");
+    }
+
+    async function changeOwnerPassword() {
+      if (state.role !== "owner") return;
+      const password = normalizeOwnerPassword($("owner-password-new").value);
+      const ownerAuthHashRef = ref(state.rtdb, "config/ownerAuthHash");
+      try {
+        const oldHash = await getOwnerPasswordHash();
+        await set(ownerAuthHashRef, await sha256Hex(password));
+        try {
+          await updatePassword(state.user, await firebaseAuthPassword(password));
+        } catch (error) {
+          try {
+            await set(ownerAuthHashRef, oldHash);
+          } catch (rollbackError) {
+            console.error("Could not roll back owner password hash", rollbackError);
+            throw new Error(`تعذر تحديث كلمة المرور أو استعادة الإعداد السابق: ${rollbackError.message}`);
+          }
+          throw error;
+        }
+        $("owner-password-new").value = "";
+        showToast("تم تغيير كلمة مرور المالك");
+      } catch (error) {
+        console.error("Owner password update failed", error);
+        showToast(`تعذر تغيير كلمة مرور المالك: ${error.code || error.message}`, "error");
+      }
     }
 
     async function refreshOwnerLocations() {
@@ -2174,6 +2228,7 @@
       openModal("member-modal");
     });
     $("btn-owner-panel").addEventListener("click", openOwnerPanel);
+    $("btn-change-owner-password").addEventListener("click", changeOwnerPassword);
     $("btn-save-username").addEventListener("click", saveUsername);
     $("btn-change-password").addEventListener("click", changeAccountPassword);
     $("btn-change-secret").addEventListener("click", changeSecretKey);
