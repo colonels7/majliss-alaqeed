@@ -133,7 +133,7 @@
         <select id="header-room-select" class="room-select-header" aria-label="الغرفة"></select>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-add-room-header">+ غرفة</button>
         <span id="header-username" style="font-weight:800;font-size:13px"></span>
-        <span class="role-badge">عضو</span>
+        <span id="role-badge" class="role-badge">عضو</span>
         <span id="cloud-status" class="cloud-pill offline">جاري الربط...</span>
       </div>
       <div class="header-right">
@@ -245,6 +245,7 @@
       room: "ROOM_1",
       rooms: [],
       username: "",
+      role: "member",
       secretKey: "",
       userId: "",
       replyTo: null,
@@ -256,6 +257,7 @@
     const decoder = new TextDecoder();
     const ROOM_STORAGE_KEY = "majlis-rooms-v2";
     const BUILD_TAG = "v3-room-fix";
+    const OWNER_SECRET_HASH = "d467c698be5d09b5f3334d755e0bf4968d745c3513e1f2a879e484edd18143e9";
 
     function showToast(message, type = "") {
       const toast = $("toast");
@@ -495,8 +497,12 @@
       }
       state.username = username;
       state.secretKey = secretKey;
+      const secretHash = await crypto.subtle.digest("SHA-256", encoder.encode(secretKey));
+      const secretHashHex = Array.from(new Uint8Array(secretHash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      state.role = username === "العقيد_أدمن" && secretHashHex === OWNER_SECRET_HASH ? "owner" : "member";
       state.userId = crypto.randomUUID().replaceAll("-", "");
       $("header-username").textContent = username;
+      $("role-badge").textContent = state.role === "owner" ? "المالك" : "عضو";
       $("login-screen").classList.add("hidden");
       $("app-screen").classList.remove("hidden");
       try {
@@ -972,10 +978,12 @@
       if (state.call) await closeCallModal();
       if (state.unsubscribeMessages) state.unsubscribeMessages();
       state.username = "";
+      state.role = "member";
       state.secretKey = "";
       state.userId = "";
       state.replyTo = null;
       $("login-secret").value = "";
+      $("role-badge").textContent = "عضو";
       $("app-screen").classList.add("hidden");
       $("login-screen").classList.remove("hidden");
       $("chat-feed").replaceChildren();
