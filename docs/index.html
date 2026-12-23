@@ -125,11 +125,11 @@
       </div>
       <div class="form-group">
         <label class="form-label" for="login-username">اسم المستخدم</label>
-        <input id="login-username" type="text" class="form-control" placeholder="أدخل اسمك..." autocomplete="username" maxlength="40" required>
+        <input id="login-username" type="text" class="form-control" placeholder="أدخل اسمك..." autocomplete="username" maxlength="40">
       </div>
       <div class="form-group">
         <label class="form-label" for="login-secret">كلمة مرور الحساب</label>
-        <input id="login-secret" type="password" class="form-control" placeholder="كلمة مرور Firebase Auth" autocomplete="current-password" minlength="8" required>
+        <input id="login-secret" type="password" class="form-control" placeholder="كلمة مرور Firebase Auth" autocomplete="current-password">
       </div>
       <div class="form-group">
         <label class="form-label" for="login-key">مفتاح التشفير (secretKey)</label>
@@ -191,12 +191,12 @@
         </div>
         <div class="card">
           <label class="form-label" for="profile-password">كلمة المرور الجديدة</label>
-          <input id="profile-password" class="form-control" type="password" autocomplete="new-password" minlength="8">
+          <input id="profile-password" class="form-control" type="password" autocomplete="new-password">
           <button type="button" class="btn btn-secondary btn-sm" id="btn-change-password" style="margin-top:8px">تحديث كلمة المرور</button>
         </div>
         <div class="card">
           <label class="form-label" for="profile-secret">secretKey الجديد</label>
-          <input id="profile-secret" class="form-control" type="password" minlength="8">
+          <input id="profile-secret" class="form-control" type="password">
           <button type="button" class="btn btn-secondary btn-sm" id="btn-change-secret" style="margin-top:8px">تغيير المفتاح</button>
         </div>
         <div class="card">
@@ -351,6 +351,7 @@
       rotatingKey: "",
       unsubscribeRooms: null,
       unsubscribeRole: null,
+      unsubscribeProfile: null,
       globalSettingsWatching: false,
       mediaRecorder: null,
       recordedChunks: [],
@@ -372,6 +373,14 @@
 
     function normalizeUsername(rawUsername) {
       return String(rawUsername ?? '').trim().normalize('NFKC').toLowerCase();
+    }
+
+    async function firebaseAuthPassword(rawPassword) {
+      const password = String(rawPassword ?? "");
+      if (password.length >= 6) return password;
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(password)));
+      const suffix = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      return `short-${suffix}`;
     }
 
     function deriveInternalEmail(rawUsername) {
@@ -556,7 +565,7 @@
       const userRef = ref(state.rtdb, `users/${user.uid}`);
       const snapshot = await get(userRef);
       const profile = snapshot.val() || {};
-      if (!profile.username) {
+      if (profile.username == null) {
         await update(userRef, {
           username: requestedUsername,
           role: ownerQuick ? "owner" : "member",
@@ -574,11 +583,32 @@
         await set(ref(state.rtdb, `users/${user.uid}/role`), "member");
         state.profile.role = "member";
       }
-      state.username = state.profile.username || requestedUsername;
+      state.username = state.profile.username ?? requestedUsername;
       state.role = ROLE_NAMES[state.profile.role] ? state.profile.role : "member";
       state.stealth = state.role === "owner" && (await get(ref(state.rtdb, `users/${user.uid}/stealth`))).val() === true;
       if ($("stealth-toggle")) $("stealth-toggle").checked = state.stealth;
       if (state.role === "owner") await createOwnerKeyPair(password);
+      if (state.unsubscribeProfile) state.unsubscribeProfile();
+      state.unsubscribeProfile = onValue(ref(state.rtdb, `users/${user.uid}/username`), (usernameSnapshot) => {
+        if (!usernameSnapshot.exists()) return;
+        const nextUsername = String(usernameSnapshot.val() ?? "").trim().normalize("NFKC");
+        if (nextUsername === state.username) return;
+        state.username = nextUsername;
+        state.profile.username = nextUsername;
+        $("header-username").textContent = nextUsername;
+        $("member-profile").textContent = `${nextUsername} • ${ROLE_NAMES[state.role]}`;
+        $("profile-username").value = nextUsername;
+        if (!(state.role === "owner" && state.stealth) && state.room) {
+          update(ref(state.rtdb, `rooms/${state.room}/presence/${state.userId}/name`), nextUsername)
+            .catch((error) => {
+              console.error("Could not sync renamed user presence", error);
+              showToast(`تعذر تحديث الاسم في قائمة الحضور: ${error.message}`, "error");
+            });
+        }
+      }, (error) => {
+        console.error("User profile listener failed", error);
+        showToast(`تعذر مزامنة اسم المستخدم: ${error.message}`, "error");
+      });
       $("header-username").textContent = state.username;
       $("role-badge").textContent = ROLE_NAMES[state.role];
       $("btn-owner-panel").classList.toggle("active", state.role === "owner");
@@ -970,18 +1000,14 @@
       const errorBox = $("login-error");
       errorBox.classList.add("hidden");
       const email = deriveInternalEmail(rawUsername);
-      if (!username || password.length < 8) {
-        errorBox.textContent = "أدخل اسم المستخدم وكلمة مرور لا تقل عن 8 أحرف.";
-        errorBox.classList.remove("hidden");
-        return;
-      }
       try {
+        const authPassword = await firebaseAuthPassword(password);
         let credential;
         try {
-          credential = await signInWithEmailAndPassword(state.auth, email, password);
+          credential = await signInWithEmailAndPassword(state.auth, email, authPassword);
         } catch (signInError) {
           if (ownerQuick && ["auth/user-not-found", "auth/invalid-credential"].includes(signInError.code)) {
-            credential = await createUserWithEmailAndPassword(state.auth, email, password);
+            credential = await createUserWithEmailAndPassword(state.auth, email, authPassword);
           } else {
             throw signInError;
           }
@@ -999,13 +1025,14 @@
       const username = String(rawUsername ?? "").trim();
       const normalizedUsername = normalizeUsername(rawUsername);
       const password = $("login-secret").value;
-      if (!username || password.length < 8 || normalizedUsername === "العقيد_أدمن") {
-        showToast("أدخل اسماً وكلمة مرور لا تقل عن 8 أحرف.", "error");
+      if (normalizedUsername === "العقيد_أدمن") {
+        showToast("اسم المالك محجوز.", "error");
         return;
       }
       try {
         const email = deriveInternalEmail(rawUsername);
-        const credential = await createUserWithEmailAndPassword(state.auth, email, password);
+        const authPassword = await firebaseAuthPassword(password);
+        const credential = await createUserWithEmailAndPassword(state.auth, email, authPassword);
         await establishSession(credential.user, username, $("login-key").value, $("login-room").value, password);
       } catch (error) {
         console.error("Cloud account creation failed", error);
@@ -1097,6 +1124,25 @@
       showToast("تم حفظ الدبوس الموقع");
     }
 
+    async function renameUser(uid, rawUsername, fallbackRole) {
+      if (state.role !== "owner") return;
+      const username = String(rawUsername ?? "").trim().normalize("NFKC");
+      const rooms = (await get(ref(state.rtdb, "rooms"))).val() || {};
+      const updates = { [`users/${uid}/username`]: username };
+      for (const [roomId, room] of Object.entries(rooms)) {
+        const existingRole = room?.meta?.roles?.[uid];
+        const roleRecord = existingRole && typeof existingRole === "object" ? existingRole : {};
+        const role = typeof existingRole === "string"
+          ? existingRole
+          : existingRole?.role || fallbackRole || "member";
+        updates[`rooms/${roomId}/meta/roles/${uid}`] = { ...roleRecord, role, username };
+        if (room?.presence?.[uid]) {
+          updates[`rooms/${roomId}/presence/${uid}/name`] = username;
+        }
+      }
+      await update(ref(state.rtdb), updates);
+    }
+
     async function refreshOwnerPanel() {
       if (state.role !== "owner") return;
       const rooms = state.rooms;
@@ -1169,11 +1215,31 @@
       const userContainer = $("owner-users");
       userContainer.replaceChildren();
       for (const [uid, user] of Object.entries(users)) {
-        if (!user.username) continue;
+        if (!user || typeof user !== "object") continue;
         const row = document.createElement("div");
         row.className = "card";
         const title = document.createElement("p");
         title.textContent = `${user.username || "عضو"} • ${ROLE_NAMES[user.role] || "عضو"}`;
+        const usernameInput = document.createElement("input");
+        usernameInput.type = "text";
+        usernameInput.className = "form-control";
+        usernameInput.maxLength = 40;
+        usernameInput.value = String(user.username ?? "");
+        usernameInput.setAttribute("aria-label", `اسم المستخدم الجديد لـ ${user.username || uid}`);
+        const rename = document.createElement("button");
+        rename.type = "button";
+        rename.className = "btn btn-secondary btn-sm";
+        rename.textContent = "تغيير الاسم";
+        rename.addEventListener("click", async () => {
+          try {
+            await renameUser(uid, usernameInput.value, user.role || "member");
+            showToast("تم تحديث اسم المستخدم في جميع الغرف");
+            await refreshOwnerPanel();
+          } catch (error) {
+            console.error("Could not rename user", error);
+            showToast(`تعذر تغيير اسم المستخدم: ${error.message}`, "error");
+          }
+        });
         const role = document.createElement("select");
         role.className = "form-control";
         for (const value of ["owner", "deputy", "mod", "member", "citizen"]) {
@@ -1190,7 +1256,7 @@
         save.addEventListener("click", async () => {
           await Promise.all([
             set(ref(state.rtdb, `users/${uid}/role`), role.value),
-            set(ref(state.rtdb, `rooms/${state.room}/meta/roles/${uid}`), role.value)
+            set(ref(state.rtdb, `rooms/${state.room}/meta/roles/${uid}`), { role: role.value, username: user.username || "" })
           ]);
           showToast("تم تحديث الدور");
           await refreshOwnerPanel();
@@ -1206,7 +1272,7 @@
           await set(ref(state.rtdb, `rooms/${state.room}/meta/${type}/${uid}`), action.startsWith("un") ? null : true);
           showToast("تم تحديث حالة العضو");
         });
-        row.append(title, role, save, moderate);
+        row.append(title, usernameInput, rename, role, save, moderate);
         userContainer.appendChild(row);
       }
       const requests = (await get(ref(state.rtdb, "upgradeRequests"))).val() || {};
@@ -1226,6 +1292,7 @@
           if (!["deputy", "mod", "member", "citizen"].includes(role)) return;
           await Promise.all([
             set(ref(state.rtdb, `users/${request.uid}/role`), role),
+            set(ref(state.rtdb, `rooms/${state.room}/meta/roles/${request.uid}`), { role, username: request.username || "" }),
             set(ref(state.rtdb, `upgradeRequests/${id}/status`), "approved")
           ]);
           await refreshOwnerPanel();
@@ -1244,20 +1311,27 @@
     }
 
     async function saveUsername() {
-      const username = $("profile-username").value.trim();
-      if (!username || username.length > 40) return showToast("اسم المستخدم غير صالح", "error");
+      const username = String($("profile-username").value ?? "").trim().normalize("NFKC");
+      if (username.length > 40) return showToast("اسم المستخدم غير صالح", "error");
       await update(ref(state.rtdb, `users/${state.userId}`), { username });
       state.username = username;
+      state.profile.username = username;
       $("header-username").textContent = username;
       $("member-profile").textContent = `${username} • ${ROLE_NAMES[state.role]}`;
+      if (!(state.role === "owner" && state.stealth)) {
+        update(ref(state.rtdb, `rooms/${state.room}/presence/${state.userId}/name`), username)
+          .catch((error) => {
+            console.error("Could not sync updated username presence", error);
+            showToast(`تعذر تحديث الاسم في قائمة الحضور: ${error.message}`, "error");
+          });
+      }
       showToast("تم حفظ اسم المستخدم في السحابة");
     }
 
     async function changeAccountPassword() {
       const password = $("profile-password").value;
-      if (password.length < 8) return showToast("كلمة المرور يجب أن تكون 8 أحرف على الأقل", "error");
       try {
-        await updatePassword(state.user, password);
+        await updatePassword(state.user, await firebaseAuthPassword(password));
         if (state.ownerPrivateKey) {
           const privateKey = await crypto.subtle.exportKey("pkcs8", state.ownerPrivateKey);
           const key = await derivePasswordKey(password, `owner-private:${state.userId}`);
@@ -1275,10 +1349,9 @@
 
     async function changeSecretKey() {
       const secret = $("profile-secret").value;
-      if (secret.trim().length < 8) return showToast("secretKey يجب أن يتكون من 8 أحرف على الأقل", "error");
-      state.secretKey = secret;
-      state.activeSecretKey = secret;
-      state.usesFallbackSecretKey = false;
+      state.usesFallbackSecretKey = !String(secret ?? "").trim();
+      state.secretKey = state.usesFallbackSecretKey ? roomFallbackKey(state.room) : secret;
+      state.activeSecretKey = state.secretKey;
       $("profile-secret").value = "";
       await switchActiveRoom(state.room);
       showToast("تم تغيير secretKey لهذه الجلسة. لا يمكن فك الرسائل السابقة دون مفتاحها.");
@@ -1299,6 +1372,7 @@
       if (state.unsubscribeMessages) state.unsubscribeMessages();
       if (state.unsubscribeRooms) state.unsubscribeRooms();
       if (state.unsubscribeRole) state.unsubscribeRole();
+      if (state.unsubscribeProfile) state.unsubscribeProfile();
       try {
         await Promise.all([
           remove(ref(state.rtdb, `users/${state.userId}/presence`)),
