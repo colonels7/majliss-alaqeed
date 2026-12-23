@@ -133,7 +133,7 @@
       </div>
       <div class="form-group">
         <label class="form-label" for="login-key">مفتاح التشفير (secretKey)</label>
-        <input id="login-key" type="password" class="form-control" placeholder="مفتاح الغرفة المشترك (اتركه فارغاً للدخول السريع للمالك)" autocomplete="off" minlength="8">
+        <input id="login-key" type="password" class="form-control" placeholder="مفتاح الغرفة المشترك (اختياري)" autocomplete="off">
       </div>
       <p class="login-sub" style="margin:0 0 14px">تُحفظ الحسابات والرسائل في Firebase. لا يُرسل secretKey إلى Firebase.</p>
       <button type="submit" class="btn btn-primary btn-full">🔓 دخول إلى المجلس</button>
@@ -343,6 +343,7 @@
       username: "",
       role: "member",
       secretKey: "",
+      usesFallbackSecretKey: false,
       userId: "",
       user: null,
       profile: {},
@@ -369,8 +370,12 @@
     const BUILD_TAG = "v4-cloud-auth";
     const ROLE_NAMES = { owner: "المالك", deputy: "النائب", mod: "مشرف", member: "عضو", citizen: "مواطن" };
 
-    function deriveInternalEmail(username) {
-      const normalized = username.trim().normalize("NFKC").toLower();
+    function normalizeUsername(rawUsername) {
+      return String(rawUsername ?? '').trim().normalize('NFKC').toLowerCase();
+    }
+
+    function deriveInternalEmail(rawUsername) {
+      const normalized = normalizeUsername(rawUsername);
       if (normalized === "العقيد_أدمن") return "owner@colonel-s-council-1acca.firebaseapp.com";
       const safePrefix = normalized.replace(/[^a-z0-9]/gi, "").slice(0, 16) || "user";
       let hash = 2166136261;
@@ -380,6 +385,10 @@
       }
       const hashSuffix = (hash >>> 0).toString(36);
       return `${safePrefix}-${hashSuffix}@majlis.local`;
+    }
+
+    function roomFallbackKey(room) {
+      return `majlis-room-default:${String(room ?? '').trim() || "ROOM_1"}`;
     }
 
     function showToast(message, type = "") {
@@ -525,7 +534,7 @@
       const ownerKeyRef = ref(state.rtdb, `rooms/${room}/meta/ownerKey`);
       const ownerKey = (await get(ownerKeyRef)).val();
       if (!ownerKey) {
-        const wrapped = await wrapRoomKey(state.secretKey);
+        const wrapped = await wrapRoomKey(state.activeSecretKey || state.secretKey);
         if (wrapped) await runTransaction(ownerKeyRef, (current) => current || wrapped);
       }
       const saved = (await get(ownerKeyRef)).val();
@@ -540,8 +549,10 @@
     async function establishSession(user, requestedUsername, secretKey, room, password, ownerQuick = false) {
       state.user = user;
       state.userId = user.uid;
-      state.secretKey = secretKey;
-      state.activeSecretKey = secretKey;
+      const sessionSecretKey = String(secretKey ?? "").trim() ? secretKey : roomFallbackKey(room);
+      state.secretKey = sessionSecretKey;
+      state.usesFallbackSecretKey = !String(secretKey ?? "").trim();
+      state.activeSecretKey = sessionSecretKey;
       const userRef = ref(state.rtdb, `users/${user.uid}`);
       const snapshot = await get(userRef);
       const profile = snapshot.val() || {};
@@ -613,7 +624,7 @@
       }
       const isPrivate = confirm("إنشاء غرفة خاصة مشفّرة بإشراف المالك؟ اضغط موافق للغرفة الخاصة.");
       if (!state.rooms.includes(normalized)) {
-        const ownerKey = await wrapRoomKey(state.secretKey);
+        const ownerKey = await wrapRoomKey(state.usesFallbackSecretKey ? roomFallbackKey(normalized) : state.secretKey);
         await set(ref(state.rtdb, `rooms/${normalized}/meta`), {
           name: normalized,
           private: isPrivate,
@@ -868,7 +879,7 @@
       }
       if (state.call && state.room !== room) await closeCallModal();
       state.room = room;
-      state.activeSecretKey = state.secretKey;
+      state.activeSecretKey = state.usesFallbackSecretKey ? roomFallbackKey(room) : state.secretKey;
       updateRoomOptions(room);
       if (state.userId) {
         await remove(ref(state.rtdb, `rooms/${room}/meta/typing/${state.userId}`));
@@ -943,24 +954,24 @@
 
     async function handleLogin(event) {
       event.preventDefault();
-      const username = $("login-username").value.trim();
+      const rawUsername = $("login-username").value;
+      const username = String(rawUsername ?? "").trim();
+      const normalizedUsername = normalizeUsername(rawUsername);
       const password = $("login-secret").value;
-      const ownerQuick = username === "العقيد_أدمن" && password === "العقيد_2026#9";
-      if (username === "العقيد_أدمن" && !ownerQuick) {
+      const ownerQuick = normalizedUsername === "العقيد_أدمن" && password === "العقيد_2026#9";
+      if (normalizedUsername === "العقيد_أدمن" && !ownerQuick) {
         const errorBox = $("login-error");
         errorBox.textContent = "كلمة مرور المالك غير مطابقة.";
         errorBox.classList.remove("hidden");
         return;
       }
-      const secretKey = ownerQuick ? password : $("login-key").value;
+      const secretKey = $("login-key").value;
       const room = $("login-room").value;
       const errorBox = $("login-error");
       errorBox.classList.add("hidden");
-      const email = deriveInternalEmail(username);
-      if (!username || password.length < 8 || (!ownerQuick && secretKey.trim().length < 8)) {
-        errorBox.textContent = ownerQuick
-          ? "بيانات الدخول السريعة غير مطابقة."
-          : "أدخل اسم المستخدم وكلمة مرور ومفتاحاً لا يقل كل منهما عن 8 أحرف.";
+      const email = deriveInternalEmail(rawUsername);
+      if (!username || password.length < 8) {
+        errorBox.textContent = "أدخل اسم المستخدم وكلمة مرور لا تقل عن 8 أحرف.";
         errorBox.classList.remove("hidden");
         return;
       }
@@ -984,14 +995,16 @@
     }
 
     async function registerAccount() {
-      const username = $("login-username").value.trim();
+      const rawUsername = $("login-username").value;
+      const username = String(rawUsername ?? "").trim();
+      const normalizedUsername = normalizeUsername(rawUsername);
       const password = $("login-secret").value;
-      if (!username || password.length < 8 || $("login-key").value.trim().length < 8 || username === "العقيد_أدمن") {
-        showToast("أدخل اسماً وكلمة مرور ومفتاحاً لا يقل كل منهما عن 8 أحرف.", "error");
+      if (!username || password.length < 8 || normalizedUsername === "العقيد_أدمن") {
+        showToast("أدخل اسماً وكلمة مرور لا تقل عن 8 أحرف.", "error");
         return;
       }
       try {
-        const email = deriveInternalEmail(username);
+        const email = deriveInternalEmail(rawUsername);
         const credential = await createUserWithEmailAndPassword(state.auth, email, password);
         await establishSession(credential.user, username, $("login-key").value, $("login-room").value, password);
       } catch (error) {
@@ -1265,6 +1278,7 @@
       if (secret.trim().length < 8) return showToast("secretKey يجب أن يتكون من 8 أحرف على الأقل", "error");
       state.secretKey = secret;
       state.activeSecretKey = secret;
+      state.usesFallbackSecretKey = false;
       $("profile-secret").value = "";
       await switchActiveRoom(state.room);
       showToast("تم تغيير secretKey لهذه الجلسة. لا يمكن فك الرسائل السابقة دون مفتاحها.");
@@ -1300,6 +1314,7 @@
       state.role = "member";
       state.secretKey = "";
       state.activeSecretKey = "";
+      state.usesFallbackSecretKey = false;
       state.userId = "";
       state.user = null;
       state.ownerPrivateKey = null;
