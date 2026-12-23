@@ -321,8 +321,10 @@
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
     import { getDownloadURL, getStorage, ref as storageRef, uploadBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
+    const firebaseApiKeyOverride = new URLSearchParams(location.search).get("fbKey")?.trim() ||
+      (typeof window.__FB_KEY__ === "string" ? window.__FB_KEY__.trim() : "");
     const firebaseConfig = {
-      apiKey: "AIzaSyBFugMdtamTeFqsYrkZUcEt4GmVW",
+      apiKey: firebaseApiKeyOverride || "AIzaSyBFugMdtamTeFqsYrkZUcEt4GmVW",
       authDomain: "colonel-s-council-1acca.firebaseapp.com",
       databaseURL: "https://colonel-s-council-1acca-default-rtdb.firebaseio.com",
       projectId: "colonel-s-council-1acca",
