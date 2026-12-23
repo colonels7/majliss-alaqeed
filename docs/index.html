@@ -116,6 +116,7 @@
       <h1 class="login-title">مجلس العقيد المشفّر</h1>
       <p class="login-sub">محادثة مشفّرة • مزامنة سحابية • Gemini • مكالمات WebRTC</p>
       <div id="login-error" class="hidden" role="alert"></div>
+      <div id="auth-degraded-notice" class="hidden" role="status" aria-live="polite"></div>
       <div class="form-group">
         <label class="form-label" for="login-room">الغرفة</label>
         <div class="form-row">
@@ -327,10 +328,13 @@
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
     import { getDownloadURL, getStorage, ref as storageRef, uploadBytes } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 
-    const firebaseApiKeyOverride = new URLSearchParams(location.search).get("fbKey")?.trim() ||
-      (typeof window.__FB_KEY__ === "string" ? window.__FB_KEY__.trim() : "");
+    const firebaseApiKeyQuery = new URLSearchParams(location.search).get("fbKey")?.trim() || "";
+    const firebaseApiKeyWindow = typeof window.__FB_KEY__ === "string" ? window.__FB_KEY__.trim() : "";
+    const embeddedFirebaseApiKey = "AIzaSyBFugMdtamTeFqsYrkZUcEt4GmVW";
+    const firebaseApiKeySource = firebaseApiKeyQuery ? "?fbKey=" :
+      firebaseApiKeyWindow ? "window.__FB_KEY__" : "embedded";
     const firebaseConfig = {
-      apiKey: firebaseApiKeyOverride || "AIzaSyBFugMdtamTeFqsYrkZUcEt4GmVW",
+      apiKey: firebaseApiKeyQuery || firebaseApiKeyWindow || embeddedFirebaseApiKey,
       authDomain: "colonel-s-council-1acca.firebaseapp.com",
       databaseURL: "https://colonel-s-council-1acca-default-rtdb.firebaseio.com",
       projectId: "colonel-s-council-1acca",
@@ -398,6 +402,17 @@
       return "";
     }
 
+    function logFirebaseConfigDiagnostic() {
+      const match = (actual, expected) => actual === expected ? "match" : "mismatch";
+      const keyPrefix = JSON.stringify(firebaseConfig.apiKey.slice(0, 6));
+      console.info(
+        `[Firebase config] apiKey source=${firebaseApiKeySource}; prefix=${keyPrefix} length=${firebaseConfig.apiKey.length}; ` +
+        `authDomain=${match(firebaseConfig.authDomain, "colonel-s-council-1acca.firebaseapp.com")}; ` +
+        `databaseURL=${match(firebaseConfig.databaseURL, "https://colonel-s-council-1acca-default-rtdb.firebaseio.com")}; ` +
+        `projectId=${match(firebaseConfig.projectId, "colonel-s-council-1acca")}`
+      );
+    }
+
     function showLoginError(message) {
       const errorBox = $("login-error");
       errorBox.textContent = message;
@@ -409,7 +424,10 @@
         state.authKeyRejected = true;
         $("login-form").querySelector('button[type="submit"]').disabled = true;
         $("btn-register").disabled = true;
-        showLoginError("مفتاح Firebase API غير صالح للمشروع. تحقق من apiKey وإعدادات Firebase Auth.");
+        $("auth-degraded-notice").textContent =
+          "وضع متدهور (RTDB فقط إن سمحت قواعد قاعدة البيانات): رفض Firebase Authentication مفتاح apiKey بالرمز auth/api-key-not-valid. لن يعمل تسجيل الدخول أو إنشاء الحساب حتى تستخدم مفتاح Web API صالحاً لهذا المشروع عبر ?fbKey= أو window.__FB_KEY__ ثم تعيد تحميل الصفحة.";
+        $("auth-degraded-notice").classList.remove("hidden");
+        showLoginError("رفض Firebase Authentication مفتاح apiKey: auth/api-key-not-valid.");
         return;
       }
       showLoginError(`تعذر ${action}: ${error?.code || error?.message || "خطأ غير معروف"}`);
@@ -435,6 +453,21 @@
         throw new Error("لم يتم إعداد تجزئة كلمة مرور المالك في Firebase.");
       }
       return hash.toLowerCase();
+    }
+
+    async function verifyOrInitializeOwnerPasswordHash(password) {
+      const ownerAuthHashRef = ref(state.rtdb, "config/ownerAuthHash");
+      const enteredHash = await sha256Hex(normalizeOwnerPassword(password));
+      const result = await runTransaction(ownerAuthHashRef, (current) =>
+        current === null ? enteredHash : undefined
+      );
+      const storedHash = result.snapshot.val();
+      if (typeof storedHash !== "string" || !/^[0-9a-f]{64}$/i.test(storedHash)) {
+        throw new Error("تعذر إعداد تجزئة كلمة مرور المالك في Firebase.");
+      }
+      if (storedHash.toLowerCase() !== enteredHash) {
+        throw new Error("كلمة مرور المالك غير مطابقة لتجزئة Firebase.");
+      }
     }
 
     async function firebaseAuthPassword(rawPassword) {
@@ -617,34 +650,32 @@
       }
     }
 
-    async function establishSession(user, requestedUsername, secretKey, room, password, ownerQuick = false) {
+    async function establishSession(user, requestedUsername, secretKey, room, password) {
+      const userRef = ref(state.rtdb, `users/${user.uid}`);
+      let profile = (await get(userRef)).val() || {};
+      if (profile.username == null) {
+        const initialRole = ROLE_NAMES[profile.role] ? profile.role : "member";
+        await update(userRef, {
+          username: requestedUsername,
+          role: initialRole,
+          createdAt: serverTimestamp()
+        });
+        profile = { ...profile, username: requestedUsername, role: initialRole };
+      }
+      profile = (await get(userRef)).val() || profile;
+      if (!ROLE_NAMES[profile.role]) {
+        await set(ref(state.rtdb, `users/${user.uid}/role`), "member");
+        profile.role = "member";
+      }
+      if (profile.role === "owner") await verifyOrInitializeOwnerPasswordHash(password);
+
       state.user = user;
       state.userId = user.uid;
       const sessionSecretKey = String(secretKey ?? "").trim() ? secretKey : roomFallbackKey(room);
       state.secretKey = sessionSecretKey;
       state.usesFallbackSecretKey = !String(secretKey ?? "").trim();
       state.activeSecretKey = sessionSecretKey;
-      const userRef = ref(state.rtdb, `users/${user.uid}`);
-      const snapshot = await get(userRef);
-      const profile = snapshot.val() || {};
-      if (profile.username == null) {
-        await update(userRef, {
-          username: requestedUsername,
-          role: ownerQuick ? "owner" : "member",
-          createdAt: serverTimestamp()
-        });
-      }
-      if (ownerQuick) {
-        await Promise.all([
-          set(ref(state.rtdb, `users/${user.uid}/role`), "owner"),
-          update(ref(state.rtdb, `users/${user.uid}`), { username: "العقيد_أدمن" })
-        ]);
-      }
-      state.profile = (await get(userRef)).val() || {};
-      if (!ROLE_NAMES[state.profile.role]) {
-        await set(ref(state.rtdb, `users/${user.uid}/role`), "member");
-        state.profile.role = "member";
-      }
+      state.profile = profile;
       state.username = state.profile.username ?? requestedUsername;
       state.role = ROLE_NAMES[state.profile.role] ? state.profile.role : "member";
       state.stealth = state.role === "owner" && (await get(ref(state.rtdb, `users/${user.uid}/stealth`))).val() === true;
@@ -1059,7 +1090,6 @@
       const username = String(rawUsername ?? "").trim();
       const normalizedUsername = normalizeUsername(rawUsername);
       let password = $("login-secret").value;
-      let ownerQuick = false;
       const secretKey = $("login-key").value;
       const room = $("login-room").value;
       $("login-error").classList.add("hidden");
@@ -1068,26 +1098,15 @@
       state.loginInProgress = true;
       submitButton.disabled = true;
       try {
-        if (normalizedUsername === "العقيد_أدمن") {
-          password = normalizeOwnerPassword(password);
-          if (await sha256Hex(password) !== await getOwnerPasswordHash()) {
-            showLoginError("كلمة مرور المالك غير مطابقة.");
-            return;
-          }
-          ownerQuick = true;
-        }
+        if (normalizedUsername === "العقيد_أدمن") password = normalizeOwnerPassword(password);
         const authPassword = await firebaseAuthPassword(password);
-        let credential;
+        const credential = await signInWithEmailAndPassword(state.auth, email, authPassword);
         try {
-          credential = await signInWithEmailAndPassword(state.auth, email, authPassword);
-        } catch (signInError) {
-          if (ownerQuick && ["auth/user-not-found", "auth/invalid-credential"].includes(signInError.code)) {
-            credential = await createUserWithEmailAndPassword(state.auth, email, authPassword);
-          } else {
-            throw signInError;
-          }
+          await establishSession(credential.user, username, secretKey, room, password);
+        } catch (error) {
+          await signOut(state.auth);
+          throw error;
         }
-        await establishSession(credential.user, username, secretKey, room, password, ownerQuick);
       } catch (error) {
         console.error("Cloud sign-in failed", error);
         showAuthError(error, "تسجيل الدخول");
@@ -2179,6 +2198,7 @@
     }
 
     function initializeFirebase() {
+      logFirebaseConfigDiagnostic();
       const configError = validateFirebaseConfig();
       if (configError) {
         console.error("Firebase configuration is invalid", configError);
