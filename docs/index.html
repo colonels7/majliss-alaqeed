@@ -380,7 +380,6 @@
       );
       if (missingFields.length) return `إعداد Firebase ناقص: ${missingFields.join(", ")}`;
       if (
-        !/^AIza[0-9A-Za-z_-]{35}$/.test(firebaseConfig.apiKey) ||
         firebaseConfig.projectId !== "colonel-s-council-1acca" ||
         firebaseConfig.authDomain !== "colonel-s-council-1acca.firebaseapp.com" ||
         firebaseConfig.databaseURL !== "https://colonel-s-council-1acca-default-rtdb.firebaseio.com" ||
