@@ -365,11 +365,48 @@
       , stealth: false
       , pendingLocation: null
       , typingTimer: null
+      , authKeyRejected: false
+      , loginInProgress: false
     };
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
     const BUILD_TAG = "v4-cloud-auth";
     const ROLE_NAMES = { owner: "المالك", deputy: "النائب", mod: "مشرف", member: "عضو", citizen: "مواطن" };
+
+    function validateFirebaseConfig() {
+      const requiredFields = ["apiKey", "authDomain", "databaseURL", "projectId", "appId"];
+      const missingFields = requiredFields.filter((field) =>
+        typeof firebaseConfig[field] !== "string" || !firebaseConfig[field].trim()
+      );
+      if (missingFields.length) return `إعداد Firebase ناقص: ${missingFields.join(", ")}`;
+      if (
+        !/^AIza[0-9A-Za-z_-]{35}$/.test(firebaseConfig.apiKey) ||
+        firebaseConfig.projectId !== "colonel-s-council-1acca" ||
+        firebaseConfig.authDomain !== "colonel-s-council-1acca.firebaseapp.com" ||
+        firebaseConfig.databaseURL !== "https://colonel-s-council-1acca-default-rtdb.firebaseio.com" ||
+        !/^1:1040132276138:web:[0-9a-f]+$/i.test(firebaseConfig.appId)
+      ) {
+        return "إعداد Firebase غير مطابق لمشروع المجلس؛ تحقق من apiKey وبيانات المشروع.";
+      }
+      return "";
+    }
+
+    function showLoginError(message) {
+      const errorBox = $("login-error");
+      errorBox.textContent = message;
+      errorBox.classList.remove("hidden");
+    }
+
+    function showAuthError(error, action) {
+      if (error?.code === "auth/api-key-not-valid") {
+        state.authKeyRejected = true;
+        $("login-form").querySelector('button[type="submit"]').disabled = true;
+        $("btn-register").disabled = true;
+        showLoginError("مفتاح Firebase API غير صالح للمشروع. تحقق من apiKey وإعدادات Firebase Auth.");
+        return;
+      }
+      showLoginError(`تعذر ${action}: ${error?.code || error?.message || "خطأ غير معروف"}`);
+    }
 
     function normalizeUsername(rawUsername) {
       return String(rawUsername ?? '').trim().normalize('NFKC').toLowerCase();
@@ -984,22 +1021,31 @@
 
     async function handleLogin(event) {
       event.preventDefault();
+      if (state.loginInProgress) return;
+      if (state.authKeyRejected) {
+        showLoginError("مفتاح Firebase API غير صالح للمشروع. تحقق من apiKey وإعدادات Firebase Auth.");
+        return;
+      }
+      if (!state.auth) {
+        showLoginError("Firebase غير مهيأ. تحقق من إعداد apiKey وبيانات المشروع.");
+        return;
+      }
       const rawUsername = $("login-username").value;
       const username = String(rawUsername ?? "").trim();
       const normalizedUsername = normalizeUsername(rawUsername);
       const password = $("login-secret").value;
       const ownerQuick = normalizedUsername === "العقيد_أدمن" && password === "العقيد_2026#9";
       if (normalizedUsername === "العقيد_أدمن" && !ownerQuick) {
-        const errorBox = $("login-error");
-        errorBox.textContent = "كلمة مرور المالك غير مطابقة.";
-        errorBox.classList.remove("hidden");
+        showLoginError("كلمة مرور المالك غير مطابقة.");
         return;
       }
       const secretKey = $("login-key").value;
       const room = $("login-room").value;
-      const errorBox = $("login-error");
-      errorBox.classList.add("hidden");
+      $("login-error").classList.add("hidden");
       const email = deriveInternalEmail(rawUsername);
+      const submitButton = $("login-form").querySelector('button[type="submit"]');
+      state.loginInProgress = true;
+      submitButton.disabled = true;
       try {
         const authPassword = await firebaseAuthPassword(password);
         let credential;
@@ -1015,12 +1061,18 @@
         await establishSession(credential.user, username, secretKey, room, password, ownerQuick);
       } catch (error) {
         console.error("Cloud sign-in failed", error);
-        errorBox.textContent = `تعذر تسجيل الدخول: ${error.code || error.message}`;
-        errorBox.classList.remove("hidden");
+        showAuthError(error, "تسجيل الدخول");
+      } finally {
+        state.loginInProgress = false;
+        submitButton.disabled = state.authKeyRejected;
       }
     }
 
     async function registerAccount() {
+      if (state.authKeyRejected || !state.auth) {
+        showLoginError("Firebase غير جاهز. تحقق من apiKey وإعدادات Firebase Auth.");
+        return;
+      }
       const rawUsername = $("login-username").value;
       const username = String(rawUsername ?? "").trim();
       const normalizedUsername = normalizeUsername(rawUsername);
@@ -1036,7 +1088,11 @@
         await establishSession(credential.user, username, $("login-key").value, $("login-room").value, password);
       } catch (error) {
         console.error("Cloud account creation failed", error);
-        showToast(`تعذر إنشاء الحساب: ${error.code || error.message}`, "error");
+        if (error?.code === "auth/api-key-not-valid") {
+          showAuthError(error, "إنشاء الحساب");
+        } else {
+          showToast(`تعذر إنشاء الحساب: ${error.code || error.message}`, "error");
+        }
       }
     }
 
@@ -2068,6 +2124,16 @@
     }
 
     function initializeFirebase() {
+      const configError = validateFirebaseConfig();
+      if (configError) {
+        console.error("Firebase configuration is invalid", configError);
+        state.authKeyRejected = true;
+        $("login-form").querySelector('button[type="submit"]').disabled = true;
+        $("btn-register").disabled = true;
+        setCloudStatus(false, "إعداد Firebase غير صالح");
+        showLoginError(configError);
+        return;
+      }
       try {
         state.app = initializeApp(firebaseConfig);
         state.rtdb = getDatabase(state.app);
