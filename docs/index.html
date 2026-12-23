@@ -128,10 +128,6 @@
         <input id="login-username" type="text" class="form-control" placeholder="أدخل اسمك..." autocomplete="username" maxlength="40" required>
       </div>
       <div class="form-group">
-        <label class="form-label" for="login-email">البريد الإلكتروني</label>
-        <input id="login-email" type="email" class="form-control" placeholder="name@example.com" autocomplete="email">
-      </div>
-      <div class="form-group">
         <label class="form-label" for="login-secret">كلمة مرور الحساب</label>
         <input id="login-secret" type="password" class="form-control" placeholder="كلمة مرور Firebase Auth" autocomplete="current-password" minlength="8" required>
       </div>
@@ -373,6 +369,19 @@
     const BUILD_TAG = "v4-cloud-auth";
     const ROLE_NAMES = { owner: "المالك", deputy: "النائب", mod: "مشرف", member: "عضو", citizen: "مواطن" };
 
+    function deriveInternalEmail(username) {
+      const normalized = username.trim().normalize("NFKC").toLower();
+      if (normalized === "العقيد_أدمن") return "owner@colonel-s-council-1acca.firebaseapp.com";
+      const safePrefix = normalized.replace(/[^a-z0-9]/gi, "").slice(0, 16) || "user";
+      let hash = 2166136261;
+      for (let i = 0; i < normalized.length; i++) {
+        hash ^= normalized.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      const hashSuffix = (hash >>> 0).toString(36);
+      return `${safePrefix}-${hashSuffix}@majlis.local`;
+    }
+
     function showToast(message, type = "") {
       const toast = $("toast");
       toast.textContent = message;
@@ -539,7 +548,6 @@
       if (!profile.username) {
         await update(userRef, {
           username: requestedUsername,
-          email: user.email || "",
           role: ownerQuick ? "owner" : "member",
           createdAt: serverTimestamp()
         });
@@ -547,7 +555,7 @@
       if (ownerQuick) {
         await Promise.all([
           set(ref(state.rtdb, `users/${user.uid}/role`), "owner"),
-          update(ref(state.rtdb, `users/${user.uid}`), { username: "العقيد_أدمن", email: user.email || "" })
+          update(ref(state.rtdb, `users/${user.uid}`), { username: "العقيد_أدمن" })
         ]);
       }
       state.profile = (await get(userRef)).val() || {};
@@ -586,7 +594,7 @@
         await onDisconnect(ref(state.rtdb, `rooms/${room}/presence/${user.uid}`)).remove();
       }
       await switchActiveRoom(room);
-      $("member-profile").textContent = `${state.username} • ${user.email || ""} • ${ROLE_NAMES[state.role]}`;
+      $("member-profile").textContent = `${state.username} • ${ROLE_NAMES[state.role]}`;
       $("profile-username").value = state.username;
       watchGlobalTheme();
     }
@@ -938,17 +946,21 @@
       const username = $("login-username").value.trim();
       const password = $("login-secret").value;
       const ownerQuick = username === "العقيد_أدمن" && password === "العقيد_2026#9";
+      if (username === "العقيد_أدمن" && !ownerQuick) {
+        const errorBox = $("login-error");
+        errorBox.textContent = "كلمة مرور المالك غير مطابقة.";
+        errorBox.classList.remove("hidden");
+        return;
+      }
       const secretKey = ownerQuick ? password : $("login-key").value;
       const room = $("login-room").value;
       const errorBox = $("login-error");
       errorBox.classList.add("hidden");
-      const email = username === "العقيد_أدمن"
-        ? "owner@colonel-s-council-1acca.firebaseapp.com"
-        : $("login-email").value.trim().toLowerCase();
-      if (!username || !email || password.length < 8 || (!ownerQuick && secretKey.trim().length < 8)) {
+      const email = deriveInternalEmail(username);
+      if (!username || password.length < 8 || (!ownerQuick && secretKey.trim().length < 8)) {
         errorBox.textContent = ownerQuick
           ? "بيانات الدخول السريعة غير مطابقة."
-          : "أدخل البريد الإلكتروني واسم المستخدم وكلمة مرور ومفتاحاً لا يقل كل منهما عن 8 أحرف.";
+          : "أدخل اسم المستخدم وكلمة مرور ومفتاحاً لا يقل كل منهما عن 8 أحرف.";
         errorBox.classList.remove("hidden");
         return;
       }
@@ -973,14 +985,13 @@
 
     async function registerAccount() {
       const username = $("login-username").value.trim();
-      const email = $("login-email").value.trim().toLowerCase();
       const password = $("login-secret").value;
-      if (!username || !email || email === "owner@colonel-s-council-1acca.firebaseapp.com" ||
-          password.length < 8 || $("login-key").value.trim().length < 8 || username === "العقيد_أدمن") {
-        showToast("أدخل اسماً وبريداً وكلمة مرور (8 أحرف على الأقل). حساب المالك يُنشأ مسبقاً.", "error");
+      if (!username || password.length < 8 || $("login-key").value.trim().length < 8 || username === "العقيد_أدمن") {
+        showToast("أدخل اسماً وكلمة مرور ومفتاحاً لا يقل كل منهما عن 8 أحرف.", "error");
         return;
       }
       try {
+        const email = deriveInternalEmail(username);
         const credential = await createUserWithEmailAndPassword(state.auth, email, password);
         await establishSession(credential.user, username, $("login-key").value, $("login-room").value, password);
       } catch (error) {
@@ -1145,11 +1156,11 @@
       const userContainer = $("owner-users");
       userContainer.replaceChildren();
       for (const [uid, user] of Object.entries(users)) {
-        if (!user.email && !user.username) continue;
+        if (!user.username) continue;
         const row = document.createElement("div");
         row.className = "card";
         const title = document.createElement("p");
-        title.textContent = `${user.username || "عضو"} • ${user.email || ""} • ${ROLE_NAMES[user.role] || "عضو"}`;
+        title.textContent = `${user.username || "عضو"} • ${ROLE_NAMES[user.role] || "عضو"}`;
         const role = document.createElement("select");
         role.className = "form-control";
         for (const value of ["owner", "deputy", "mod", "member", "citizen"]) {
@@ -1225,7 +1236,7 @@
       await update(ref(state.rtdb, `users/${state.userId}`), { username });
       state.username = username;
       $("header-username").textContent = username;
-      $("member-profile").textContent = `${username} • ${state.user.email || ""} • ${ROLE_NAMES[state.role]}`;
+      $("member-profile").textContent = `${username} • ${ROLE_NAMES[state.role]}`;
       showToast("تم حفظ اسم المستخدم في السحابة");
     }
 
@@ -2003,7 +2014,7 @@
     $("btn-end-call").addEventListener("click", closeCallModal);
     $("btn-logout").addEventListener("click", handleLogout);
     $("btn-member-panel").addEventListener("click", () => {
-      $("member-profile").textContent = `${state.username} • ${state.user?.email || ""} • ${ROLE_NAMES[state.role]}`;
+      $("member-profile").textContent = `${state.username} • ${ROLE_NAMES[state.role]}`;
       openModal("member-modal");
     });
     $("btn-owner-panel").addEventListener("click", openOwnerPanel);
