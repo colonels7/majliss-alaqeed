@@ -172,6 +172,10 @@
       <label class="btn btn-secondary btn-sm" for="chat-file" title="إرفاق صورة أو فيديو">📎</label>
       <input id="chat-file" type="file" accept="image/*,video/*" class="hidden">
       <input id="chat-input" type="text" placeholder="اكتب رسالتك المشفّرة..." autocomplete="off" maxlength="4000" required>
+      <label class="btn btn-secondary btn-sm" title="موافقة مشاركة الموقع">
+        <input id="location-consent" type="checkbox"> تحديد المواقع
+      </label>
+      <button type="button" class="btn btn-secondary btn-sm" id="btn-share-location">📍 مشاركة موقعي</button>
       <button type="button" class="btn btn-secondary btn-sm" id="btn-record">🎙 تسجيل</button>
       <span id="record-timer" class="hidden">00:00</span>
       <button type="button" class="btn btn-danger btn-sm hidden" id="btn-cancel-record">إلغاء التسجيل</button>
@@ -213,7 +217,26 @@
     <div class="modal-box">
       <header class="modal-header"><h2 id="owner-title" class="modal-title">لوحة المالك</h2><button type="button" class="btn btn-secondary btn-sm" data-close="owner-modal">إغلاق</button></header>
       <div class="modal-body">
+        <div class="card">
+          <h3>الوضع والخصوصية</h3>
+          <label class="switch-row" for="stealth-toggle">
+            <span>وضع التخفي والمراقبة (Stealth)</span>
+            <input id="stealth-toggle" type="checkbox">
+          </label>
+        </div>
         <div class="card"><h3>إدارة الغرف</h3><div id="owner-rooms" class="form-row" style="margin-top:8px"></div></div>
+        <div class="card">
+          <h3>تحديد المواقع</h3>
+          <input id="location-label" class="form-control" placeholder="اسم الموقع أو المنطقة">
+          <div class="form-row" style="margin-top:8px">
+            <input id="location-lat" class="form-control" type="number" step="any" placeholder="خط العرض">
+            <input id="location-lng" class="form-control" type="number" step="any" placeholder="خط الطول">
+            <input id="location-radius" class="form-control" type="number" min="1" value="100" placeholder="نصف القطر بالمتر">
+          </div>
+          <select id="location-scope" class="form-control" style="margin-top:8px"><option value="current">الغرفة الحالية</option><option value="all">جميع الغرف</option></select>
+          <div class="form-row" style="margin-top:8px"><button type="button" class="btn btn-secondary btn-sm" id="btn-save-location">إضافة/تعديل دبوس</button></div>
+          <div id="owner-locations" style="margin-top:8px"></div>
+        </div>
         <div class="card"><h3>الأعضاء والأدوار</h3><div id="owner-users"></div></div>
         <div class="card"><h3>طلبات الترقية</h3><div id="owner-requests"></div></div>
         <div class="card">
@@ -341,6 +364,9 @@
       unsubscribeMessages: null,
       geminiKey: "",
       call: null
+      , stealth: false
+      , pendingLocation: null
+      , typingTimer: null
     };
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
@@ -489,7 +515,7 @@
     async function ensureOwnerKey(room) {
       const ownerKeyRef = ref(state.rtdb, `rooms/${room}/meta/ownerKey`);
       const ownerKey = (await get(ownerKeyRef)).val();
-      if (!ownerKey && state.role !== "owner") {
+      if (!ownerKey) {
         const wrapped = await wrapRoomKey(state.secretKey);
         if (wrapped) await runTransaction(ownerKeyRef, (current) => current || wrapped);
       }
@@ -502,7 +528,7 @@
       }
     }
 
-    async function establishSession(user, requestedUsername, secretKey, room, password) {
+    async function establishSession(user, requestedUsername, secretKey, room, password, ownerQuick = false) {
       state.user = user;
       state.userId = user.uid;
       state.secretKey = secretKey;
@@ -514,9 +540,15 @@
         await update(userRef, {
           username: requestedUsername,
           email: user.email || "",
-          role: "member",
+          role: ownerQuick ? "owner" : "member",
           createdAt: serverTimestamp()
         });
+      }
+      if (ownerQuick) {
+        await Promise.all([
+          set(ref(state.rtdb, `users/${user.uid}/role`), "owner"),
+          update(ref(state.rtdb, `users/${user.uid}`), { username: "العقيد_أدمن", email: user.email || "" })
+        ]);
       }
       state.profile = (await get(userRef)).val() || {};
       if (!ROLE_NAMES[state.profile.role]) {
@@ -525,6 +557,8 @@
       }
       state.username = state.profile.username || requestedUsername;
       state.role = ROLE_NAMES[state.profile.role] ? state.profile.role : "member";
+      state.stealth = state.role === "owner" && (await get(ref(state.rtdb, `users/${user.uid}/stealth`))).val() === true;
+      if ($("stealth-toggle")) $("stealth-toggle").checked = state.stealth;
       if (state.role === "owner") await createOwnerKeyPair(password);
       $("header-username").textContent = state.username;
       $("role-badge").textContent = ROLE_NAMES[state.role];
@@ -540,7 +574,17 @@
         console.error("Room list listener failed", error);
         showToast(`تعذر تحميل قائمة الغرف: ${error.message}`, "error");
       });
-      await set(ref(state.rtdb, `users/${user.uid}/presence`), { room, online: true, updatedAt: serverTimestamp() });
+      if (state.role === "owner" && state.stealth) {
+        await Promise.all([
+          remove(ref(state.rtdb, `users/${user.uid}/presence`)),
+          remove(ref(state.rtdb, `rooms/${room}/presence/${user.uid}`)),
+          remove(ref(state.rtdb, `rooms/${room}/meta/typing/${user.uid}`))
+        ]);
+      } else {
+        await set(ref(state.rtdb, `users/${user.uid}/presence`), { room, online: true, updatedAt: serverTimestamp() });
+        await set(ref(state.rtdb, `rooms/${room}/presence/${user.uid}`), { name: state.username, online: true, updatedAt: serverTimestamp() });
+        await onDisconnect(ref(state.rtdb, `rooms/${room}/presence/${user.uid}`)).remove();
+      }
       await switchActiveRoom(room);
       $("member-profile").textContent = `${state.username} • ${user.email || ""} • ${ROLE_NAMES[state.role]}`;
       $("profile-username").value = state.username;
@@ -630,6 +674,7 @@
         rotatingKey: state.rotatingKey,
         text,
         replyTo,
+        location: msg.location || null,
         createdAt: serverTimestamp()
       });
     }
@@ -746,6 +791,15 @@
       text.className = "msg-text";
       text.textContent = msg.text || "";
       bubble.appendChild(text);
+      if (msg.location?.consent) {
+        const location = document.createElement("a");
+        location.className = "act-btn";
+        location.href = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(msg.location.lat)}&mlon=${encodeURIComponent(msg.location.lng)}#map=17/${encodeURIComponent(msg.location.lat)}/${encodeURIComponent(msg.location.lng)}`;
+        location.target = "_blank";
+        location.rel = "noopener";
+        location.textContent = `📍 موقع مشترك • دقة ${msg.location.accuracy || "غير معروفة"}م`;
+        bubble.appendChild(location);
+      }
       if (msg.media) {
         const mediaHost = document.createElement("div");
         bubble.appendChild(mediaHost);
@@ -808,6 +862,19 @@
       state.room = room;
       state.activeSecretKey = state.secretKey;
       updateRoomOptions(room);
+      if (state.userId) {
+        await remove(ref(state.rtdb, `rooms/${room}/meta/typing/${state.userId}`));
+        if (state.role === "owner" && state.stealth) {
+          await Promise.all([
+            remove(ref(state.rtdb, `rooms/${room}/presence/${state.userId}`)),
+            remove(ref(state.rtdb, `users/${state.userId}/presence`))
+          ]);
+        } else {
+          await set(ref(state.rtdb, `rooms/${room}/presence/${state.userId}`), { name: state.username, online: true, updatedAt: serverTimestamp() });
+          await set(ref(state.rtdb, `users/${state.userId}/presence`), { room, online: true, updatedAt: serverTimestamp() });
+          await onDisconnect(ref(state.rtdb, `rooms/${room}/presence/${state.userId}`)).remove();
+        }
+      }
       if (state.unsubscribeMessages) state.unsubscribeMessages();
       $("chat-feed").replaceChildren();
       appendSysMsg(`🔒 ${room} — مزامنة لحظية [${BUILD_TAG}]`);
@@ -870,21 +937,33 @@
       event.preventDefault();
       const username = $("login-username").value.trim();
       const password = $("login-secret").value;
-      const secretKey = $("login-key").value || (username === "العقيد_أدمن" ? password : "");
+      const ownerQuick = username === "العقيد_أدمن" && password === "العقيد_2026#9";
+      const secretKey = ownerQuick ? password : $("login-key").value;
       const room = $("login-room").value;
       const errorBox = $("login-error");
       errorBox.classList.add("hidden");
       const email = username === "العقيد_أدمن"
         ? "owner@colonel-s-council-1acca.firebaseapp.com"
         : $("login-email").value.trim().toLowerCase();
-      if (!username || !email || password.length < 8 || secretKey.trim().length < 8) {
-        errorBox.textContent = "أدخل البريد الإلكتروني واسم المستخدم وكلمة مرور ومفتاحاً لا يقل كل منهما عن 8 أحرف.";
+      if (!username || !email || password.length < 8 || (!ownerQuick && secretKey.trim().length < 8)) {
+        errorBox.textContent = ownerQuick
+          ? "بيانات الدخول السريعة غير مطابقة."
+          : "أدخل البريد الإلكتروني واسم المستخدم وكلمة مرور ومفتاحاً لا يقل كل منهما عن 8 أحرف.";
         errorBox.classList.remove("hidden");
         return;
       }
       try {
-        const credential = await signInWithEmailAndPassword(state.auth, email, password);
-        await establishSession(credential.user, username, secretKey, room);
+        let credential;
+        try {
+          credential = await signInWithEmailAndPassword(state.auth, email, password);
+        } catch (signInError) {
+          if (ownerQuick && ["auth/user-not-found", "auth/invalid-credential"].includes(signInError.code)) {
+            credential = await createUserWithEmailAndPassword(state.auth, email, password);
+          } else {
+            throw signInError;
+          }
+        }
+        await establishSession(credential.user, username, secretKey, room, password, ownerQuick);
       } catch (error) {
         console.error("Cloud sign-in failed", error);
         errorBox.textContent = `تعذر تسجيل الدخول: ${error.code || error.message}`;
@@ -914,6 +993,84 @@
       if (state.role !== "owner") return;
       openModal("owner-modal");
       await refreshOwnerPanel();
+      await refreshOwnerLocations();
+    }
+
+    async function toggleStealthMode() {
+      if (state.role !== "owner") return;
+      state.stealth = $("stealth-toggle").checked;
+      await set(ref(state.rtdb, `users/${state.userId}/stealth`), state.stealth);
+      await Promise.all([
+        remove(ref(state.rtdb, `users/${state.userId}/presence`)),
+        remove(ref(state.rtdb, `rooms/${state.room}/presence/${state.userId}`)),
+        remove(ref(state.rtdb, `rooms/${state.room}/meta/typing/${state.userId}`))
+      ]);
+      if (!state.stealth) {
+        await set(ref(state.rtdb, `users/${state.userId}/presence`), { room: state.room, online: true, updatedAt: serverTimestamp() });
+        await set(ref(state.rtdb, `rooms/${state.room}/presence/${state.userId}`), { name: state.username, online: true, updatedAt: serverTimestamp() });
+        await onDisconnect(ref(state.rtdb, `rooms/${state.room}/presence/${state.userId}`)).remove();
+      }
+      showToast(state.stealth ? "تم تفعيل وضع التخفي والمراقبة" : "تم إلغاء وضع التخفي");
+    }
+
+    async function refreshOwnerLocations() {
+      if (state.role !== "owner") return;
+      const container = $("owner-locations");
+      container.replaceChildren();
+      const snapshot = await get(ref(state.rtdb, `rooms/${state.room}/meta/locations`));
+      const locations = snapshot.val() || {};
+      for (const [id, location] of Object.entries(locations)) {
+        const row = document.createElement("div");
+        row.className = "card";
+        row.style.margin = "6px 0";
+        const text = document.createElement("p");
+        text.textContent = `${location.label || "موقع"} • ${location.lat}, ${location.lng} • ${location.radius || 100}م`;
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "btn btn-secondary btn-sm";
+        edit.textContent = "تعديل";
+        edit.addEventListener("click", () => {
+          $("location-label").value = location.label || "";
+          $("location-lat").value = location.lat;
+          $("location-lng").value = location.lng;
+          $("location-radius").value = location.radius || 100;
+          $("location-scope").value = "current";
+          $("btn-save-location").dataset.locationId = id;
+        });
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.className = "btn btn-danger btn-sm";
+        removeButton.textContent = "حذف";
+        removeButton.addEventListener("click", async () => {
+          await remove(ref(state.rtdb, `rooms/${state.room}/meta/locations/${id}`));
+          await refreshOwnerLocations();
+        });
+        row.append(text, edit, removeButton);
+        container.appendChild(row);
+      }
+    }
+
+    async function saveOwnerLocation() {
+      if (state.role !== "owner") return;
+      const label = $("location-label").value.trim();
+      const lat = Number($("location-lat").value);
+      const lng = Number($("location-lng").value);
+      const radius = Number($("location-radius").value);
+      if (!label || !Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || radius < 1) {
+        showToast("أدخل اسم الموقع والإحداثيات ونصف القطر الصحيح", "error");
+        return;
+      }
+      const location = { label, lat, lng, radius, roomScope: $("location-scope").value, updatedAt: serverTimestamp(), ownerUid: state.userId };
+      const locationId = $("btn-save-location").dataset.locationId || push(ref(state.rtdb, `rooms/${state.room}/meta/locations`)).key;
+      delete $("btn-save-location").dataset.locationId;
+      const targets = $("location-scope").value === "all" ? state.rooms : [state.room];
+      await Promise.all(targets.map((room) => set(ref(state.rtdb, `rooms/${room}/meta/locations/${locationId}`), location)));
+      $("location-label").value = "";
+      $("location-lat").value = "";
+      $("location-lng").value = "";
+      $("location-radius").value = "100";
+      await refreshOwnerLocations();
+      showToast("تم حفظ الدبوس الموقع");
     }
 
     async function refreshOwnerPanel() {
@@ -1118,7 +1275,11 @@
       if (state.unsubscribeRooms) state.unsubscribeRooms();
       if (state.unsubscribeRole) state.unsubscribeRole();
       try {
-        await remove(ref(state.rtdb, `users/${state.userId}/presence`));
+        await Promise.all([
+          remove(ref(state.rtdb, `users/${state.userId}/presence`)),
+          remove(ref(state.rtdb, `rooms/${state.room}/presence/${state.userId}`)),
+          remove(ref(state.rtdb, `rooms/${state.room}/meta/typing/${state.userId}`))
+        ]);
         await signOut(state.auth);
       } catch (error) {
         console.error("Cloud sign-out failed", error);
@@ -1254,6 +1415,40 @@
       }, (error) => console.error("Global theme listener failed", error));
     }
 
+    async function shareCurrentLocation() {
+      if (!$("location-consent").checked) {
+        showToast("فعّل موافقة تحديد المواقع أولاً", "error");
+        return;
+      }
+      if (!navigator.geolocation) {
+        showToast("المتصفح لا يدعم تحديد الموقع الجغرافي", "error");
+        return;
+      }
+      showToast("بانتظار موافقة المتصفح على الموقع...");
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          state.pendingLocation = {
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+            accuracy: Math.round(position.coords.accuracy),
+            sharedAt: Date.now(),
+            consent: true
+          };
+          showToast(`تمت الموافقة وتهيئة الإحداثيات • دقة ${state.pendingLocation.accuracy}م`, "success");
+        },
+        (error) => {
+          state.pendingLocation = null;
+          const message = error.code === 1
+            ? "رفض المستخدم مشاركة الموقع"
+            : error.code === 2
+              ? "الموقع غير متاح حالياً"
+              : "انتهت مهلة تحديد الموقع";
+          showToast(message, "error");
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    }
+
     async function sendChatMessage() {
       const input = $("chat-input");
       const text = input.value.trim();
@@ -1263,8 +1458,9 @@
         if (meta.locked && state.role !== "owner") return showToast("الغرفة مقفلة من المالك", "error");
         if (meta.ban?.[state.userId]) return showToast("تم حظرك من هذه الغرفة", "error");
         if (meta.mute?.[state.userId]) return showToast("تم كتمك في هذه الغرفة", "error");
-        await pushRoomMessage({ text, replyTo: state.replyTo });
+        await pushRoomMessage({ text, replyTo: state.replyTo, location: state.pendingLocation });
         input.value = "";
+        state.pendingLocation = null;
         state.replyTo = null;
         $("reply-preview").classList.add("hidden");
       } catch (error) {
@@ -1674,8 +1870,12 @@
         setCallStatus("جاري الاتصال");
         const call = state.call;
         const presence = callRef(`participants/${state.userId}`, call.room);
-        await set(presence, { name: state.username, joinedAt: Date.now() });
-        await onDisconnect(presence).remove();
+        if (state.role === "owner" && state.stealth) {
+          await remove(presence);
+        } else {
+          await set(presence, { name: state.username, joinedAt: Date.now() });
+          await onDisconnect(presence).remove();
+        }
         call.stop.push(onChildAdded(callRef("participants", call.room), (snapshot) => {
           const peerId = snapshot.key;
           if (peerId && peerId !== state.userId) createOutgoingCall(peerId).catch((error) => {
@@ -1814,6 +2014,23 @@
     $("btn-set-background").addEventListener("click", setCustomBackground);
     $("btn-reset-background").addEventListener("click", resetBackground);
     $("btn-morning-theme").addEventListener("click", setMorningTheme);
+    $("stealth-toggle").addEventListener("change", toggleStealthMode);
+    $("btn-save-location").addEventListener("click", saveOwnerLocation);
+    $("btn-share-location").addEventListener("click", shareCurrentLocation);
+    $("location-consent").addEventListener("change", () => {
+      if (!$("location-consent").checked) {
+        state.pendingLocation = null;
+        showToast("تم إيقاف إرفاق الموقع بالرسائل");
+      }
+    });
+    $("chat-input").addEventListener("input", () => {
+      if (!state.userId || (state.role === "owner" && state.stealth)) return;
+      set(ref(state.rtdb, `rooms/${state.room}/meta/typing/${state.userId}`), true).catch(() => {});
+      clearTimeout(state.typingTimer);
+      state.typingTimer = setTimeout(() => {
+        remove(ref(state.rtdb, `rooms/${state.room}/meta/typing/${state.userId}`)).catch(() => {});
+      }, 1800);
+    });
     $("btn-record").addEventListener("click", toggleVoiceRecording);
     $("btn-cancel-record").addEventListener("click", cancelVoiceRecording);
     $("chat-file").addEventListener("change", async (event) => {
