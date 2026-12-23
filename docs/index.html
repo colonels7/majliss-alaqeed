@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0b0f17">
+  <title>مجلس العقيد المشفّر</title>
+  <style>
+    :root {
+      --bg-main: #0b0f17;
+      --bg-panel: #111827;
+      --bg-card: #161f30;
+      --bg-input: #0f1623;
+      --border-color: #243247;
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+      --accent: #10b981;
+      --accent-hover: #059669;
+      --accent-glow: rgba(16, 185, 129, .25);
+      --danger: #ef4444;
+      --warning: #f59e0b;
+    }
+    body.theme-cyan { --accent: #06b6d4; --accent-hover: #0891b2; --accent-glow: rgba(6, 182, 212, .25); }
+    body.theme-amber { --accent: #f59e0b; --accent-hover: #d97706; --accent-glow: rgba(245, 158, 11, .25); }
+    body.theme-violet { --accent: #8b5cf6; --accent-hover: #7c3aed; --accent-glow: rgba(139, 92, 246, .25); }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { width: 100%; height: 100%; background: var(--bg-main); color: var(--text-main); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; overflow: hidden; line-height: 1.5; }
+    button, input, select, textarea { font: inherit; color: inherit; outline: none; }
+    button { cursor: pointer; }
+    .hidden { display: none !important; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg-main); }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 99px; }
+    #login-screen { position: fixed; inset: 0; background: radial-gradient(circle at top, #132033, #0b0f17 65%); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 1000; overflow-y: auto; }
+    .login-card { width: 100%; max-width: 410px; background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 20px; padding: 28px 22px; box-shadow: 0 20px 50px #0009, 0 0 30px var(--accent-glow); }
+    .login-logo { width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 18px; background: linear-gradient(135deg, var(--accent), #065f46); display: flex; align-items: center; justify-content: center; font-size: 30px; }
+    .login-title { text-align: center; font-size: 22px; font-weight: 800; margin-bottom: 6px; }
+    .login-sub { text-align: center; font-size: 13px; color: var(--text-muted); margin-bottom: 20px; }
+    .form-group { margin-bottom: 13px; }
+    .form-label { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; }
+    .form-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .form-control { width: 100%; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 10px; padding: 11px 13px; font-size: 14px; }
+    .form-control:focus, #chat-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 14px; border-radius: 10px; border: 1px solid transparent; font-size: 13px; font-weight: 700; white-space: nowrap; }
+    .btn-primary { background: var(--accent); color: #052e16; }
+    .btn-primary:hover { background: var(--accent-hover); color: #fff; }
+    .btn-secondary { background: var(--bg-card); border-color: var(--border-color); }
+    .btn-secondary:hover { border-color: var(--accent); }
+    .btn-danger { background: rgba(239, 68, 68, .15); border-color: rgba(239, 68, 68, .4); color: #fca5a5; }
+    .btn-full { width: 100%; padding: 13px; font-size: 15px; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+    #login-error { background: rgba(239, 68, 68, .15); border: 1px solid rgba(239, 68, 68, .4); color: #fca5a5; font-size: 12px; padding: 10px; border-radius: 10px; margin-bottom: 12px; text-align: center; }
+    #app-screen { display: flex; flex-direction: column; width: 100%; height: 100%; }
+    .app-header { background: var(--bg-panel); border-bottom: 1px solid var(--border-color); padding: 10px 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .header-left, .header-right { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .room-select-header { background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 700; color: var(--accent); }
+    .role-badge { padding: 3px 8px; border-radius: 99px; font-size: 11px; font-weight: 700; border: 1px solid currentColor; color: var(--accent); }
+    .cloud-pill { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 99px; background: rgba(16, 185, 129, .14); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, .35); }
+    .cloud-pill.offline { background: rgba(245, 158, 11, .14); color: #fcd34d; border-color: rgba(245, 158, 11, .35); }
+    #announcement-banner { background: linear-gradient(90deg, rgba(16, 185, 129, .15), rgba(59, 130, 246, .15)); border-bottom: 1px solid var(--border-color); padding: 7px 14px; font-size: 12px; color: #d1fae5; }
+    #chat-feed { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .sys-msg { align-self: center; background: rgba(36, 50, 71, .55); border: 1px solid var(--border-color); color: var(--text-muted); font-size: 11px; padding: 5px 12px; border-radius: 99px; text-align: center; }
+    .msg-wrap { display: flex; flex-direction: column; max-width: 88%; }
+    .msg-wrap.me { align-self: flex-start; }
+    .msg-wrap.other { align-self: flex-end; }
+    .msg-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 11px; color: var(--text-muted); }
+    .msg-bubble { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 10px 12px; }
+    .msg-wrap.me .msg-bubble { background: linear-gradient(135deg, #0d2b24, #112233); border-color: rgba(16, 185, 129, .4); }
+    .reply-quote { background: rgba(0, 0, 0, .3); border-right: 3px solid var(--accent); padding: 4px 8px; border-radius: 6px; font-size: 11px; color: var(--text-muted); margin-bottom: 6px; }
+    .msg-text { font-size: 14px; word-break: break-word; white-space: pre-wrap; }
+    .msg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+    .act-btn { background: transparent; border: none; color: var(--text-muted); font-size: 11px; padding: 2px 5px; border-radius: 4px; }
+    .act-btn:hover { background: rgba(255, 255, 255, .08); color: var(--text-main); }
+    #reply-preview { background: var(--bg-card); border-top: 1px solid var(--border-color); padding: 6px 14px; font-size: 12px; display: flex; align-items: center; justify-content: space-between; color: var(--accent); }
+    .chat-footer { background: var(--bg-panel); border-top: 1px solid var(--border-color); padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
+    #chat-input { flex: 1; min-width: 0; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 12px; padding: 11px 14px; font-size: 14px; }
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .72); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 12px; z-index: 500; }
+    .modal-box { width: 100%; max-width: 580px; max-height: 90vh; background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 18px; display: flex; flex-direction: column; overflow: hidden; }
+    .modal-header { padding: 14px 16px; border-bottom: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; background: var(--bg-card); }
+    .modal-title { font-size: 15px; font-weight: 800; }
+    .modal-body { padding: 14px 16px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+    .card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 12px; }
+    .switch-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(36, 50, 71, .5); font-size: 13px; gap: 8px; }
+    #ai-feed { background: #080c14; border: 1px solid var(--border-color); border-radius: 12px; padding: 10px; min-height: 180px; max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .ai-msg { padding: 9px 11px; border-radius: 10px; font-size: 13px; white-space: pre-wrap; word-break: break-word; background: var(--bg-card); border: 1px solid var(--border-color); }
+    .ai-msg.user { background: rgba(16, 185, 129, .14); border-color: rgba(16, 185, 129, .4); align-self: flex-start; max-width: 90%; }
+    .ai-image { width: 100%; max-height: 420px; object-fit: contain; border-radius: 10px; border: 1px solid var(--border-color); display: block; }
+    .call-status { text-align: center; color: var(--accent); font-weight: 700; }
+    #remote-audio { display: none; }
+    #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1f2937; border: 1px solid var(--accent); color: #fff; padding: 10px 18px; border-radius: 99px; font-size: 13px; font-weight: 700; z-index: 2000; }
+    #toast.error { border-color: var(--danger); background: #450a0a; }
+    #toast.success { border-color: var(--accent); background: #064e3b; }
+    @media (max-width: 620px) {
+      .app-header { align-items: stretch; }
+      .header-left, .header-right { justify-content: center; }
+      .header-right { width: 100%; }
+      .header-right .btn { flex: 1; }
+      .msg-wrap { max-width: 94%; }
+      .chat-footer { gap: 5px; }
+    }
+  </style>
+</head>
+<body>
+  <section id="login-screen">
+    <form id="login-form" class="login-card">
+      <div class="login-logo">🛡️</div>
+      <h1 class="login-title">مجلس العقيد المشفّر</h1>
+      <p class="login-sub">محادثة مشفّرة • مزامنة سحابية • Gemini • مكالمات WebRTC</p>
+      <div id="login-error" class="hidden" role="alert"></div>
+      <div class="form-group">
+        <label class="form-label" for="login-room">الغرفة</label>
+        <div class="form-row">
+          <select id="login-room" class="form-control" aria-label="الغرفة"></select>
+          <button type="button" class="btn btn-secondary" id="btn-create-room">+ غرفة</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="login-username">اسم المستخدم</label>
+        <input id="login-username" type="text" class="form-control" placeholder="أدخل اسمك..." autocomplete="username" maxlength="40" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="login-secret">المفتاح السري (secretKey)</label>
+        <input id="login-secret" type="password" class="form-control" placeholder="أدخل المفتاح السري..." autocomplete="current-password" minlength="8" required>
+      </div>
+      <p class="login-sub" style="margin:0 0 14px">للتشفير المشترك، استخدموا secretKey نفسه داخل الغرفة. لا يُرسل المفتاح إلى Firebase.</p>
+      <button type="submit" class="btn btn-primary btn-full">🔓 دخول إلى المجلس</button>
+    </form>
+  </section>
+
+  <main id="app-screen" class="hidden">
+    <header class="app-header">
+      <div class="header-left">
+        <select id="header-room-select" class="room-select-header" aria-label="الغرفة"></select>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-add-room-header">+ غرفة</button>
+        <span id="header-username" style="font-weight:800;font-size:13px"></span>
+        <span class="role-badge">عضو</span>
+        <span id="cloud-status" class="cloud-pill offline">جاري الربط...</span>
+      </div>
+      <div class="header-right">
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-open-ai">☁️ الذكاء الاصطناعي</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-open-call">📞 مكالمة</button>
+        <button type="button" class="btn btn-danger btn-sm" id="btn-logout">خروج</button>
+      </div>
+    </header>
+    <div id="announcement-banner" class="hidden"></div>
+    <section id="chat-feed" aria-live="polite"></section>
+    <div id="reply-preview" class="hidden">
+      <span id="reply-preview-text"></span>
+      <button type="button" class="act-btn" id="btn-clear-reply" aria-label="إلغاء الرد">✕</button>
+    </div>
+    <form id="chat-form" class="chat-footer">
+      <input id="chat-input" type="text" placeholder="اكتب رسالتك المشفّرة..." autocomplete="off" maxlength="4000" required>
+      <button type="submit" class="btn btn-primary btn-sm">إرسال</button>
+    </form>
+  </main>
+
+  <section id="ai-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ai-title">
+    <div class="modal-box">
+      <header class="modal-header">
+        <h2 id="ai-title" class="modal-title">☁️ الذكاء الاصطناعي السحابي (Gemini)</h2>
+        <button type="button" class="btn btn-secondary btn-sm" data-close="ai-modal">إغلاق</button>
+      </header>
+      <div class="modal-body">
+        <div class="card">
+          <label class="form-label" for="gemini-key">مفتاح Gemini API (يبقى في هذه الجلسة فقط)</label>
+          <input id="gemini-key" class="form-control" type="password" autocomplete="off" placeholder="أدخل مفتاح Google AI Studio">
+          <p class="login-sub" style="text-align:right;margin:7px 0 0">تُرسل الطلبات مباشرةً إلى Gemini API. لا تضع المفتاح في ملف الصفحة أو مشاركته.</p>
+        </div>
+        <div id="ai-feed" aria-live="polite"></div>
+        <form id="ai-form">
+          <label class="form-label" for="ai-prompt">رسالة أو وصف الصورة</label>
+          <textarea id="ai-prompt" class="form-control" rows="3" maxlength="4000" placeholder="اكتب سؤالك أو صف الصورة المطلوبة..." required></textarea>
+          <div class="form-row" style="margin-top:8px">
+            <button type="submit" class="btn btn-primary btn-sm">إرسال إلى Gemini</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-generate-image">🎨 إنشاء صورة سحابية</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section id="call-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="call-title">
+    <div class="modal-box">
+      <header class="modal-header">
+        <h2 id="call-title" class="modal-title">📞 مكالمة الغرفة</h2>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-close-call">إغلاق</button>
+      </header>
+      <div class="modal-body">
+        <div class="card">
+          <p id="call-status" class="call-status">جاهز للاتصال</p>
+          <p class="login-sub" style="margin:8px 0 0">تُنشأ المكالمة بين الأعضاء الموجودين في الغرفة نفسها. اسمح باستخدام الميكروفون لبدء الاتصال.</p>
+        </div>
+        <div class="card">
+          <label class="form-label" for="voice-preset">مغير الصوت المرسل</label>
+          <select id="voice-preset" class="form-control">
+            <option value="normal">طبيعي</option>
+            <option value="deep">عميق</option>
+            <option value="robot">روبوت</option>
+            <option value="high">حاد</option>
+            <option value="masked">مموّه</option>
+          </select>
+          <label class="switch-row" for="hear-natural">
+            <span>سماع صوت الطرف الآخر طبيعياً من عندي فقط</span>
+            <input id="hear-natural" type="checkbox" checked>
+          </label>
+        </div>
+        <div class="form-row">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-start-call">📞 بدء الاتصال</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btn-end-call">إنهاء</button>
+        </div>
+        <audio id="remote-audio" autoplay playsinline></audio>
+        <div id="remote-audio-container" class="hidden"></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast" class="hidden" role="status" aria-live="polite"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      addDoc, collection, getFirestore, onSnapshot, orderBy, query,
+      serverTimestamp, where
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import {
+      get, getDatabase, onChildAdded, onDisconnect, onValue, push,
+      ref, remove, set
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBFugMdtamTeFqsYrkZUcEt4GmVW",
+      authDomain: "colonel-s-council-1acca.firebaseapp.com",
+      databaseURL: "https://colonel-s-council-1acca-default-rtdb.firebaseio.com",
+      projectId: "colonel-s-council-1acca",
+      storageBucket: "colonel-s-council-1acca.firebasestorage.app",
+      messagingSenderId: "1040132276138",
+      appId: "1:1040132276138:web:7bd53c42d52d4a"
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const state = {
+      app: null,
+      db: null,
+      rtdb: null,
+      cloudReady: false,
+      room: "ROOM_1",
+      rooms: [],
+      username: "",
+      secretKey: "",
+      userId: "",
+      replyTo: null,
+      unsubscribeMessages: null,
+      geminiKey: "",
+      call: null
+    };
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const ROOM_STORAGE_KEY = "majlis-rooms-v2";
+
+    function showToast(message, type = "") {
+      const toast = $("toast");
+      toast.textContent = message;
+      toast.className = type;
+      toast.classList.remove("hidden");
+      clearTimeout(showToast.timer);
+      showToast.timer = setTimeout(() => toast.classList.add("hidden"), 3500);
+    }
+
+    function setCloudStatus(online, message) {
+      const el = $("cloud-status");
+      el.textContent = message;
+      el.classList.toggle("offline", !online);
+      state.cloudReady = online;
+    }
+
+    function appendSysMsg(text) {
+      const message = document.createElement("div");
+      message.className = "sys-msg";
+      message.textContent = text;
+      $("chat-feed").appendChild(message);
+      $("chat-feed").scrollTop = $("chat-feed").scrollHeight;
+    }
+
+    function getSavedRooms() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(ROOM_STORAGE_KEY) || "[]");
+        return [...new Set(["ROOM_1", ...saved.filter((room) => typeof room === "string")])];
+      } catch (error) {
+        console.error("Could not read saved rooms", error);
+        return ["ROOM_1"];
+      }
+    }
+
+    function updateRoomOptions(selectedRoom) {
+      for (const select of [$("login-room"), $("header-room-select")]) {
+        select.replaceChildren();
+        for (const room of state.rooms) {
+          const option = document.createElement("option");
+          option.value = room;
+          option.textContent = room;
+          option.selected = room === selectedRoom;
+          select.appendChild(option);
+        }
+      }
+    }
+
+    function validateRoomName(room) {
+      return Boolean(room && room.length <= 80 && !/[.#$/\[\]]/.test(room));
+    }
+
+    async function createNewRoom() {
+      const room = prompt("اسم الغرفة الجديدة:");
+      if (room === null) return;
+      const normalized = room.trim();
+      if (!validateRoomName(normalized)) {
+        showToast("اسم الغرفة مطلوب، ولا يسمح بالرموز . # $ / [ ]", "error");
+        return;
+      }
+      if (!state.rooms.includes(normalized)) {
+        state.rooms.push(normalized);
+        localStorage.setItem(ROOM_STORAGE_KEY, JSON.stringify(state.rooms));
+      }
+      updateRoomOptions(normalized);
+      if ($("app-screen").classList.contains("hidden")) {
+        $("login-room").value = normalized;
+      } else {
+        await switchActiveRoom(normalized);
+      }
+    }
+
+    async function deriveRoomKey(room) {
+      const keyMaterial = await crypto.subtle.importKey(
+        "raw", encoder.encode(state.secretKey), "PBKDF2", false, ["deriveKey"]
+      );
+      return crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt: encoder.encode(`majlis:${room}`), iterations: 210000, hash: "SHA-256" },
+        keyMaterial,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    }
+
+    function toBase64(buffer) {
+      const bytes = new Uint8Array(buffer);
+      let binary = "";
+      for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+      }
+      return btoa(binary);
+    }
+
+    function fromBase64(value) {
+      const binary = atob(value);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes;
+    }
+
+    async function encryptText(value, room) {
+      const key = await deriveRoomKey(room);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoder.encode(value));
+      return { algorithm: "AES-GCM", iv: toBase64(iv), data: toBase64(cipher) };
+    }
+
+    async function decryptText(payload, room) {
+      if (!payload || typeof payload !== "object" || !payload.iv || !payload.data) {
+        throw new Error("صيغة الرسالة المشفّرة غير صالحة");
+      }
+      const key = await deriveRoomKey(room);
+      const plain = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: fromBase64(payload.iv) },
+        key,
+        fromBase64(payload.data)
+      );
+      return decoder.decode(plain);
+    }
+
+    async function pushRoomMessage(msg) {
+      if (!state.db || !state.cloudReady) throw new Error("الاتصال السحابي غير متاح");
+      if (msg.text) msg.text = await encryptText(msg.text, state.room);
+      if (msg.replyTo) msg.replyTo = await encryptText(msg.replyTo, state.room);
+      await addDoc(collection(state.db, "messages"), {
+        room: state.room,
+        sender: state.username,
+        text: msg.text || null,
+        replyTo: msg.replyTo || null,
+        createdAt: serverTimestamp()
+      });
+    }
+
+    function formatTime(timestamp) {
+      if (!timestamp || typeof timestamp.toDate !== "function") return "";
+      return timestamp.toDate().toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function renderMessage(msg, id) {
+      const own = msg.sender === state.username;
+      const wrapper = document.createElement("article");
+      wrapper.className = `msg-wrap ${own ? "me" : "other"}`;
+      const meta = document.createElement("div");
+      meta.className = "msg-meta";
+      meta.textContent = `${msg.sender || "عضو"}${msg.createdAt ? ` • ${formatTime(msg.createdAt)}` : ""}`;
+      const bubble = document.createElement("div");
+      bubble.className = "msg-bubble";
+      if (msg.replyTo) {
+        const quote = document.createElement("div");
+        quote.className = "reply-quote";
+        quote.textContent = msg.replyTo;
+        bubble.appendChild(quote);
+      }
+      const text = document.createElement("div");
+      text.className = "msg-text";
+      text.textContent = msg.text || "";
+      bubble.appendChild(text);
+      const actions = document.createElement("div");
+      actions.className = "msg-actions";
+      const replyButton = document.createElement("button");
+      replyButton.type = "button";
+      replyButton.className = "act-btn";
+      replyButton.textContent = "↩ رد";
+      replyButton.addEventListener("click", () => {
+        state.replyTo = msg.text;
+        $("reply-preview-text").textContent = `رد على ${msg.sender}: ${msg.text.slice(0, 90)}`;
+        $("reply-preview").classList.remove("hidden");
+        $("chat-input").focus();
+      });
+      actions.appendChild(replyButton);
+      bubble.appendChild(actions);
+      wrapper.append(meta, bubble);
+      wrapper.dataset.messageId = id;
+      $("chat-feed").appendChild(wrapper);
+    }
+
+    async function switchActiveRoom(room) {
+      if (!validateRoomName(room)) {
+        showToast("اسم الغرفة غير صالح", "error");
+        return;
+      }
+      if (state.call && state.room !== room) await closeCallModal();
+      state.room = room;
+      updateRoomOptions(room);
+      if (state.unsubscribeMessages) state.unsubscribeMessages();
+      $("chat-feed").replaceChildren();
+      appendSysMsg(`🔒 ${room} — مزامنة لحظية [v2-room-e2ee]`);
+      if (!state.db) {
+        setCloudStatus(false, "Firebase غير متاح");
+        return;
+      }
+      const activeRoom = state.room;
+      const messagesQuery = query(
+        collection(state.db, "messages"),
+        where("room", "==", activeRoom),
+        orderBy("createdAt", "asc")
+      );
+      state.unsubscribeMessages = onSnapshot(messagesQuery, async (snapshot) => {
+        if (state.room !== activeRoom) return;
+        $("chat-feed").replaceChildren();
+        appendSysMsg(`🔒 ${activeRoom} — مزامنة لحظية [v2-room-e2ee]`);
+        for (const item of snapshot.docs) {
+          const msg = { ...item.data() };
+          try {
+            if (msg.text) msg.text = await decryptText(msg.text, state.room);
+            if (msg.replyTo) msg.replyTo = await decryptText(msg.replyTo, state.room);
+          } catch (error) {
+            console.error("Message decryption failed", error);
+            msg.text = "تعذر فك التشفير؛ تحقق من secretKey المستخدم لهذه الغرفة.";
+            msg.replyTo = "";
+          }
+          if (state.room !== activeRoom) return;
+          renderMessage(msg, item.id);
+        }
+        $("chat-feed").scrollTop = $("chat-feed").scrollHeight;
+      }, (error) => {
+        console.error("Room message listener failed", error);
+        setCloudStatus(false, "تعذر تحميل الرسائل");
+        showToast("تعذر تحميل رسائل الغرفة من Firebase", "error");
+      });
+      $("header-room-select").value = activeRoom;
+    }
+
+    async function handleLogin(event) {
+      event.preventDefault();
+      const username = $("login-username").value.trim();
+      const secretKey = $("login-secret").value;
+      const room = $("login-room").value;
+      const errorBox = $("login-error");
+      errorBox.classList.add("hidden");
+      if (!username || secretKey.trim().length < 8) {
+        errorBox.textContent = "أدخل اسم المستخدم ومفتاحاً سرياً لا يقل عن 8 أحرف.";
+        errorBox.classList.remove("hidden");
+        return;
+      }
+      state.username = username;
+      state.secretKey = secretKey;
+      state.userId = crypto.randomUUID().replaceAll("-", "");
+      $("header-username").textContent = username;
+      $("login-screen").classList.add("hidden");
+      $("app-screen").classList.remove("hidden");
+      try {
+        await switchActiveRoom(room);
+      } catch (error) {
+        console.error("Could not enter room", error);
+        showToast("تعذر فتح الغرفة. تحقق من إعدادات Firebase والاتصال.", "error");
+      }
+    }
+
+    async function sendChatMessage() {
+      const input = $("chat-input");
+      const text = input.value.trim();
+      if (!text) return;
+      try {
+        await pushRoomMessage({ text, replyTo: state.replyTo });
+        input.value = "";
+        state.replyTo = null;
+        $("reply-preview").classList.add("hidden");
+      } catch (error) {
+        console.error("Message send failed", error);
+        showToast("تعذر إرسال الرسالة المشفّرة إلى Firebase", "error");
+      }
+    }
+
+    function openModal(id) {
+      $(id).classList.remove("hidden");
+    }
+
+    function closeModal(id) {
+      $(id).classList.add("hidden");
+    }
+
+    function addAIMessage(text, type = "") {
+      const node = document.createElement("div");
+      node.className = `ai-msg ${type}`.trim();
+      node.textContent = text;
+      $("ai-feed").appendChild(node);
+      $("ai-feed").scrollTop = $("ai-feed").scrollHeight;
+      return node;
+    }
+
+    async function callGemini(prompt, model) {
+      const apiKey = $("gemini-key").value.trim();
+      if (!apiKey) throw new Error("أدخل مفتاح Gemini API أولاً.");
+      state.geminiKey = apiKey;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const body = { contents: [{ role: "user", parts: [{ text: prompt }] }] };
+      if (model.includes("image")) {
+        body.generationConfig = { responseModalities: ["TEXT", "IMAGE"] };
+      }
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error?.message || `Gemini API أعاد HTTP ${response.status}`);
+      }
+      return result;
+    }
+
+    async function askGemini(prompt) {
+      if (!prompt.trim()) return;
+      addAIMessage(prompt, "user");
+      const responseNode = addAIMessage("جارٍ الاتصال بـ Gemini...");
+      try {
+        const result = await callGemini(prompt, "gemini-2.5-flash");
+        const answer = result.candidates?.[0]?.content?.parts
+          ?.map((part) => part.text || "")
+          .filter(Boolean)
+          .join("\n");
+        if (!answer) throw new Error("لم يُرجع Gemini نصاً.");
+        responseNode.textContent = answer;
+      } catch (error) {
+        console.error("Gemini text request failed", error);
+        responseNode.textContent = `تعذر إكمال الطلب: ${error.message}`;
+      }
+    }
+
+    async function generateGeminiImage(prompt) {
+      if (!prompt.trim()) return;
+      addAIMessage(`إنشاء صورة: ${prompt}`, "user");
+      const responseNode = addAIMessage("جارٍ إنشاء الصورة عبر Gemini...");
+      try {
+        const result = await callGemini(prompt, "gemini-2.5-flash-image");
+        const imagePart = result.candidates?.[0]?.content?.parts?.find(
+          (part) => part.inlineData?.data || part.inline_data?.data
+        );
+        if (!imagePart) {
+          const text = result.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("\n");
+          throw new Error(text || "لم يُرجع Gemini بيانات صورة.");
+        }
+        const data = imagePart.inlineData || imagePart.inline_data;
+        const image = document.createElement("img");
+        image.className = "ai-image";
+        image.alt = prompt;
+        image.src = `data:${data.mimeType || data.mime_type || "image/png"};base64,${data.data}`;
+        responseNode.replaceWith(image);
+      } catch (error) {
+        console.error("Gemini image request failed", error);
+        responseNode.textContent = `تعذر إنشاء الصورة: ${error.message}`;
+      }
+    }
+
+    function callRoot(room = state.room) {
+      return `rooms/${room}/call`;
+    }
+
+    function callRef(path = "", room = state.room) {
+      const root = callRoot(room);
+      return ref(state.rtdb, path ? `${root}/${path}` : root);
+    }
+
+    function setCallStatus(text) {
+      $("call-status").textContent = text;
+    }
+
+    function connectVoiceEffect(source, destination, context, preset) {
+      if (preset === "normal") {
+        source.connect(destination);
+        return;
+      }
+      if (preset === "deep") {
+        const shelf = context.createBiquadFilter();
+        shelf.type = "lowshelf";
+        shelf.frequency.value = 180;
+        shelf.gain.value = 10;
+        const lowpass = context.createBiquadFilter();
+        lowpass.type = "lowpass";
+        lowpass.frequency.value = 760;
+        source.connect(shelf).connect(lowpass).connect(destination);
+        return;
+      }
+      if (preset === "robot") {
+        const bandpass = context.createBiquadFilter();
+        bandpass.type = "bandpass";
+        bandpass.frequency.value = 950;
+        bandpass.Q.value = 1.1;
+        const gain = context.createGain();
+        gain.gain.value = 0.55;
+        const oscillator = context.createOscillator();
+        const modulation = context.createGain();
+        oscillator.frequency.value = 28;
+        modulation.gain.value = 0.42;
+        oscillator.connect(modulation).connect(gain.gain);
+        oscillator.start();
+        source.connect(bandpass).connect(gain).connect(destination);
+        return;
+      }
+      if (preset === "high") {
+        const highpass = context.createBiquadFilter();
+        highpass.type = "highpass";
+        highpass.frequency.value = 480;
+        const shelf = context.createBiquadFilter();
+        shelf.type = "highshelf";
+        shelf.frequency.value = 2100;
+        shelf.gain.value = 9;
+        source.connect(highpass).connect(shelf).connect(destination);
+        return;
+      }
+      const bandpass = context.createBiquadFilter();
+      bandpass.type = "bandpass";
+      bandpass.frequency.value = 1150;
+      bandpass.Q.value = 1.6;
+      const shaper = context.createWaveShaper();
+      const curve = new Float32Array(256);
+      for (let i = 0; i < curve.length; i++) {
+        const x = (i * 2) / (curve.length - 1) - 1;
+        curve[i] = Math.tanh(3 * x);
+      }
+      shaper.curve = curve;
+      source.connect(bandpass).connect(shaper).connect(destination);
+    }
+
+    async function createProcessedStream(inputStream, preset) {
+      const context = new AudioContext();
+      await context.resume();
+      const source = context.createMediaStreamSource(inputStream);
+      const destination = context.createMediaStreamDestination();
+      connectVoiceEffect(source, destination, context, preset);
+      return { context, stream: destination.stream };
+    }
+
+    async function updateOutgoingVoiceEffect() {
+      if (!state.call?.localStream) return;
+      const next = await createProcessedStream(state.call.localStream, $("voice-preset").value);
+      const nextTrack = next.stream.getAudioTracks()[0];
+      for (const peer of state.call.peers.values()) {
+        const sender = peer.pc.getSenders().find((item) => item.track?.kind === "audio");
+        if (sender) await sender.replaceTrack(nextTrack);
+      }
+      const previousContext = state.call.outputContext;
+      const previousStream = state.call.outputStream;
+      state.call.outputContext = next.context;
+      state.call.outputStream = next.stream;
+      previousStream?.getTracks().forEach((track) => track.stop());
+      if (previousContext && previousContext !== next.context) await previousContext.close();
+    }
+
+    async function applyRemoteAudioPreference(entry) {
+      if (!entry?.stream) return;
+      if (entry.context) {
+        await entry.context.close();
+        entry.context = null;
+      }
+      const audio = entry.audio;
+      if ($("hear-natural").checked) {
+        audio.srcObject = entry.stream;
+      } else {
+        const processed = await createProcessedStream(entry.stream, $("voice-preset").value);
+        entry.context = processed.context;
+        audio.srcObject = processed.stream;
+      }
+      try {
+        await audio.play();
+      } catch (error) {
+        console.warn("Remote audio playback requires user interaction", error);
+        showToast("اضغط على الصفحة للسماح بتشغيل صوت الطرف الآخر", "error");
+      }
+    }
+
+    function createPeerConnection(peerId, signalPath) {
+      const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+      const call = state.call;
+      const outputTrack = call.outputStream?.getAudioTracks()[0];
+      if (outputTrack) pc.addTrack(outputTrack, call.outputStream);
+      pc.ontrack = (event) => {
+        const stream = event.streams[0] || new MediaStream([event.track]);
+        let remote = call.remoteAudio.get(peerId);
+        if (!remote) {
+          const audio = call.remoteAudio.size === 0 ? $("remote-audio") : document.createElement("audio");
+          audio.autoplay = true;
+          audio.playsInline = true;
+          if (audio !== $("remote-audio")) {
+            audio.dataset.peer = peerId;
+            $("remote-audio-container").appendChild(audio);
+            $("remote-audio-container").classList.remove("hidden");
+          }
+          remote = { audio, stream, context: null };
+          call.remoteAudio.set(peerId, remote);
+        } else {
+          remote.stream = stream;
+        }
+        applyRemoteAudioPreference(remote).catch((error) => {
+          console.error("Could not apply remote audio preference", error);
+          showToast("تعذر تشغيل صوت الطرف الآخر", "error");
+        });
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "connected") setCallStatus("متصل");
+        else if (pc.connectionState === "connecting") setCallStatus("جاري الاتصال");
+        else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+          setCallStatus("انقطع الاتصال");
+        }
+      };
+      pc.onicecandidate = (event) => {
+        if (!event.candidate || !state.cloudReady || !state.rtdb) return;
+        const signal = call.peers.get(peerId);
+        if (!signal) return;
+        const candidatePath = `${signal.signalPath}/${signal.isOfferer ? "callerCandidates" : "answererCandidates"}`;
+        push(callRef(candidatePath, call.room), event.candidate.toJSON()).catch((error) => {
+          console.error("Could not send ICE candidate", error);
+          showToast("تعذر إرسال ICE candidate", "error");
+        });
+      };
+      return pc;
+    }
+
+    function queueCandidate(peer, candidate) {
+      if (peer.pc.remoteDescription) {
+        peer.pc.addIceCandidate(new RTCIceCandidate(candidate)).catch((error) => {
+          console.error("Could not add remote ICE candidate", error);
+        });
+      } else {
+        peer.candidateQueue.push(candidate);
+      }
+    }
+
+    async function flushCandidateQueue(peer) {
+      for (const candidate of peer.candidateQueue.splice(0)) {
+        await peer.pc.addIceCandidate(new RTCIceCandidate(candidate));
+      }
+    }
+
+    async function createOutgoingCall(peerId) {
+      if (!state.call || peerId === state.userId || state.userId > peerId || state.call.peers.has(peerId)) return;
+      const call = state.call;
+      const signalPath = `signals/${state.userId}/${peerId}`;
+      const pc = createPeerConnection(peerId, signalPath);
+      const peer = { pc, signalPath, isOfferer: true, candidateQueue: [], stop: [] };
+      call.peers.set(peerId, peer);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      if (state.call !== call) return;
+      await set(callRef(`${signalPath}/offer`, call.room), { type: offer.type, sdp: offer.sdp });
+      if (state.call !== call) {
+        await remove(callRef(signalPath, call.room));
+        return;
+      }
+      setCallStatus("جاري الاتصال");
+      peer.stop.push(onValue(callRef(signalPath, call.room), async (snapshot) => {
+        const answer = snapshot.val()?.answer;
+        if (!answer || pc.remoteDescription) return;
+        try {
+          await pc.setRemoteDescription(new RTCSessionDescription(answer));
+          await flushCandidateQueue(peer);
+          peer.stop.push(onChildAdded(callRef(`${signalPath}/answererCandidates`, call.room), (candidateSnapshot) => {
+            const candidate = candidateSnapshot.val();
+            if (candidate) queueCandidate(peer, candidate);
+          }));
+        } catch (error) {
+          console.error("Could not set remote answer", error);
+          showToast("تعذر استقبال إجابة المكالمة", "error");
+        }
+      }));
+    }
+
+    async function acceptIncomingCall(offererId) {
+      const call = state.call;
+      if (!call || offererId === state.userId || call.peers.has(offererId) || call.pendingPeers.has(offererId)) return;
+      call.pendingPeers.add(offererId);
+      const signalPath = `signals/${offererId}/${state.userId}`;
+      try {
+        const snapshot = await get(callRef(`${signalPath}/offer`, call.room));
+        const offer = snapshot.val();
+        if (!offer || state.call !== call) return;
+        const pc = createPeerConnection(offererId, signalPath);
+        const peer = { pc, signalPath, isOfferer: false, candidateQueue: [], stop: [] };
+        call.peers.set(offererId, peer);
+        await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        peer.stop.push(onChildAdded(callRef(`${signalPath}/callerCandidates`, call.room), (candidateSnapshot) => {
+          const candidate = candidateSnapshot.val();
+          if (candidate) queueCandidate(peer, candidate);
+        }));
+        await flushCandidateQueue(peer);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        if (state.call !== call) return;
+        await set(callRef(`${signalPath}/answer`, call.room), { type: answer.type, sdp: answer.sdp });
+        setCallStatus("جاري الاتصال");
+      } catch (error) {
+        console.error("Could not answer incoming call", error);
+        showToast("تعذر قبول المكالمة الواردة", "error");
+      } finally {
+        call.pendingPeers.delete(offererId);
+      }
+    }
+
+    async function startRoomCall() {
+      if (state.call) {
+        setCallStatus("جاري الاتصال");
+        return;
+      }
+      if (!state.cloudReady || !state.rtdb) {
+        showToast("تعذر الاتصال بـ Firebase Realtime Database", "error");
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showToast("المتصفح لا يدعم الوصول إلى الميكروفون عبر HTTPS", "error");
+        return;
+      }
+      try {
+        const localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        const output = await createProcessedStream(localStream, $("voice-preset").value);
+        state.call = {
+          room: state.room,
+          localStream,
+          outputStream: output.stream,
+          outputContext: output.context,
+          peers: new Map(),
+          pendingPeers: new Set(),
+          remoteAudio: new Map(),
+          stop: [],
+          uid: state.userId
+        };
+        setCallStatus("جاري الاتصال");
+        const call = state.call;
+        const presence = callRef(`participants/${state.userId}`, call.room);
+        await set(presence, { name: state.username, joinedAt: Date.now() });
+        await onDisconnect(presence).remove();
+        call.stop.push(onChildAdded(callRef("participants", call.room), (snapshot) => {
+          const peerId = snapshot.key;
+          if (peerId && peerId !== state.userId) createOutgoingCall(peerId).catch((error) => {
+            console.error("Could not create room offer", error);
+            showToast("تعذر بدء اتصال مع أحد أعضاء الغرفة", "error");
+          });
+        }));
+        call.stop.push(onChildAdded(callRef("signals", call.room), (snapshot) => {
+          const offererId = snapshot.key;
+          if (!offererId || offererId === state.userId) return;
+          const incoming = callRef(`signals/${offererId}/${state.userId}/offer`, call.room);
+          call.stop.push(onValue(incoming, (offerSnapshot) => {
+            if (offerSnapshot.exists()) acceptIncomingCall(offererId).catch((error) => {
+              console.error("Incoming room call failed", error);
+              showToast("تعذر استقبال مكالمة الغرفة", "error");
+            });
+          }));
+        }));
+      } catch (error) {
+        console.error("Could not start room call", error);
+        await closeCallModal();
+        showToast(error.name === "NotAllowedError" ? "اسمح باستخدام الميكروفون لبدء المكالمة" : `تعذر بدء المكالمة: ${error.message}`, "error");
+      }
+    }
+
+    async function updateVoicePreset() {
+      try {
+        await updateOutgoingVoiceEffect();
+        if (state.call) {
+          await Promise.all([...state.call.remoteAudio.values()].map(applyRemoteAudioPreference));
+        }
+      } catch (error) {
+        console.error("Could not change voice effect", error);
+        showToast("تعذر تطبيق مغير الصوت", "error");
+      }
+    }
+
+    async function closeCallModal() {
+      const call = state.call;
+      if (call) {
+        state.call = null;
+        for (const stop of call.stop) stop();
+        for (const peer of call.peers.values()) {
+          for (const stop of peer.stop) stop();
+          peer.pc.ontrack = null;
+          peer.pc.onicecandidate = null;
+          peer.pc.close();
+        }
+        for (const remote of call.remoteAudio.values()) {
+          if (remote.context) await remote.context.close().catch((error) => console.warn(error));
+          remote.audio.pause();
+          remote.audio.srcObject = null;
+          if (remote.audio !== $("remote-audio")) remote.audio.remove();
+        }
+        call.localStream.getTracks().forEach((track) => track.stop());
+        call.outputStream.getTracks().forEach((track) => track.stop());
+        await call.outputContext.close().catch((error) => console.warn(error));
+        const peerIds = new Set(call.peers.keys());
+        try {
+          const participants = (await get(callRef("participants", call.room))).val() || {};
+          Object.keys(participants).forEach((peerId) => peerIds.add(peerId));
+        } catch (error) {
+          console.error("Could not read room participants during call cleanup", error);
+        }
+        try {
+          await onDisconnect(callRef(`participants/${call.uid}`, call.room)).cancel();
+        } catch (error) {
+          console.error("Could not cancel participant disconnect hook", error);
+        }
+        const removals = [
+          remove(callRef(`participants/${call.uid}`, call.room)),
+          remove(callRef(`signals/${call.uid}`, call.room))
+        ];
+        for (const peerId of peerIds) {
+          if (peerId !== call.uid) removals.push(remove(callRef(`signals/${peerId}/${call.uid}`, call.room)));
+        }
+        const results = await Promise.allSettled(removals);
+        if (results.some((result) => result.status === "rejected")) {
+          console.error("Could not remove all room call data", results);
+          showToast("انتهت المكالمة، لكن تعذر حذف بعض بيانات الإشارة", "error");
+        }
+      }
+      $("remote-audio-container").replaceChildren();
+      $("remote-audio-container").classList.add("hidden");
+      $("remote-audio").srcObject = null;
+      closeModal("call-modal");
+      setCallStatus("جاهز للاتصال");
+    }
+
+    async function handleLogout() {
+      if (state.call) await closeCallModal();
+      if (state.unsubscribeMessages) state.unsubscribeMessages();
+      state.username = "";
+      state.secretKey = "";
+      state.userId = "";
+      state.replyTo = null;
+      $("login-secret").value = "";
+      $("app-screen").classList.add("hidden");
+      $("login-screen").classList.remove("hidden");
+      $("chat-feed").replaceChildren();
+    }
+
+    function initializeFirebase() {
+      try {
+        state.app = initializeApp(firebaseConfig);
+        state.db = getFirestore(state.app);
+        state.rtdb = getDatabase(state.app);
+        setCloudStatus(true, "السحابة متصلة");
+      } catch (error) {
+        console.error("Firebase initialization failed", error);
+        setCloudStatus(false, "Firebase غير مهيأ");
+      }
+    }
+
+    $("login-form").addEventListener("submit", handleLogin);
+    $("chat-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      sendChatMessage();
+    });
+    $("header-room-select").addEventListener("change", (event) => switchActiveRoom(event.target.value));
+    $("btn-create-room").addEventListener("click", createNewRoom);
+    $("btn-add-room-header").addEventListener("click", createNewRoom);
+    $("btn-clear-reply").addEventListener("click", () => {
+      state.replyTo = null;
+      $("reply-preview").classList.add("hidden");
+    });
+    $("btn-open-ai").addEventListener("click", () => openModal("ai-modal"));
+    $("btn-open-call").addEventListener("click", () => {
+      setCallStatus(state.call ? "جاري الاتصال" : "جاهز للاتصال");
+      openModal("call-modal");
+    });
+    $("btn-start-call").addEventListener("click", startRoomCall);
+    $("btn-close-call").addEventListener("click", closeCallModal);
+    $("btn-end-call").addEventListener("click", closeCallModal);
+    $("btn-logout").addEventListener("click", handleLogout);
+    $("voice-preset").addEventListener("change", updateVoicePreset);
+    $("hear-natural").addEventListener("change", () => {
+      if (state.call) {
+        Promise.all([...state.call.remoteAudio.values()].map(applyRemoteAudioPreference))
+          .catch((error) => showToast(`تعذر تحديث صوت الطرف الآخر: ${error.message}`, "error"));
+      }
+    });
+    $("ai-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const prompt = $("ai-prompt").value.trim();
+      $("ai-prompt").value = "";
+      askGemini(prompt);
+    });
+    $("btn-generate-image").addEventListener("click", () => {
+      const prompt = $("ai-prompt").value.trim();
+      $("ai-prompt").value = "";
+      generateGeminiImage(prompt);
+    });
+    document.querySelectorAll("[data-close]").forEach((button) => {
+      button.addEventListener("click", () => closeModal(button.dataset.close));
+    });
+    $("call-modal").addEventListener("click", (event) => {
+      if (event.target === $("call-modal")) closeCallModal();
+    });
+    $("ai-modal").addEventListener("click", (event) => {
+      if (event.target === $("ai-modal")) closeModal("ai-modal");
+    });
+
+    state.rooms = getSavedRooms();
+    updateRoomOptions("ROOM_1");
+    initializeFirebase();
+  </script>
+</body>
+</html>
