@@ -219,12 +219,11 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import {
-      addDoc, collection, getFirestore, onSnapshot, orderBy, query,
-      serverTimestamp, where
-    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+      getAuth, signInAnonymously
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
       get, getDatabase, onChildAdded, onDisconnect, onValue, push,
-      ref, remove, set
+      ref, remove, serverTimestamp, set
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
     const firebaseConfig = {
@@ -240,7 +239,7 @@
     const $ = (id) => document.getElementById(id);
     const state = {
       app: null,
-      db: null,
+      auth: null,
       rtdb: null,
       cloudReady: false,
       room: "ROOM_1",
@@ -256,6 +255,7 @@
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
     const ROOM_STORAGE_KEY = "majlis-rooms-v2";
+    const BUILD_TAG = "v3-room-fix";
 
     function showToast(message, type = "") {
       const toast = $("toast");
@@ -378,21 +378,25 @@
     }
 
     async function pushRoomMessage(msg) {
-      if (!state.db || !state.cloudReady) throw new Error("الاتصال السحابي غير متاح");
-      if (msg.text) msg.text = await encryptText(msg.text, state.room);
-      if (msg.replyTo) msg.replyTo = await encryptText(msg.replyTo, state.room);
-      await addDoc(collection(state.db, "messages"), {
-        room: state.room,
+      if (!state.rtdb) throw new Error("Firebase Realtime Database غير مهيأ");
+      const room = state.room;
+      const text = msg.text ? await encryptText(msg.text, room) : null;
+      const replyTo = msg.replyTo ? await encryptText(msg.replyTo, room) : null;
+      await push(ref(state.rtdb, `rooms/${room}/messages`), {
         sender: state.username,
-        text: msg.text || null,
-        replyTo: msg.replyTo || null,
+        text,
+        replyTo,
         createdAt: serverTimestamp()
       });
     }
 
     function formatTime(timestamp) {
-      if (!timestamp || typeof timestamp.toDate !== "function") return "";
-      return timestamp.toDate().toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" });
+      const date = typeof timestamp === "number"
+        ? new Date(timestamp)
+        : timestamp && typeof timestamp.toDate === "function"
+          ? timestamp.toDate()
+          : null;
+      return date ? date.toLocaleTimeString("ar", { hour: "2-digit", minute: "2-digit" }) : "";
     }
 
     function renderMessage(msg, id) {
@@ -443,39 +447,36 @@
       updateRoomOptions(room);
       if (state.unsubscribeMessages) state.unsubscribeMessages();
       $("chat-feed").replaceChildren();
-      appendSysMsg(`🔒 ${room} — مزامنة لحظية [v2-room-e2ee]`);
-      if (!state.db) {
+      appendSysMsg(`🔒 ${room} — مزامنة لحظية [${BUILD_TAG}]`);
+      if (!state.rtdb) {
         setCloudStatus(false, "Firebase غير متاح");
         return;
       }
       const activeRoom = state.room;
-      const messagesQuery = query(
-        collection(state.db, "messages"),
-        where("room", "==", activeRoom),
-        orderBy("createdAt", "asc")
-      );
-      state.unsubscribeMessages = onSnapshot(messagesQuery, async (snapshot) => {
+      state.unsubscribeMessages = onValue(ref(state.rtdb, `rooms/${activeRoom}/messages`), async (snapshot) => {
         if (state.room !== activeRoom) return;
         $("chat-feed").replaceChildren();
-        appendSysMsg(`🔒 ${activeRoom} — مزامنة لحظية [v2-room-e2ee]`);
-        for (const item of snapshot.docs) {
-          const msg = { ...item.data() };
+        appendSysMsg(`🔒 ${activeRoom} — مزامنة لحظية [${BUILD_TAG}]`);
+        const messages = Object.entries(snapshot.val() || {})
+          .sort(([, first], [, second]) => (first.createdAt || 0) - (second.createdAt || 0));
+        for (const [id, value] of messages) {
+          const msg = { ...value };
           try {
-            if (msg.text) msg.text = await decryptText(msg.text, state.room);
-            if (msg.replyTo) msg.replyTo = await decryptText(msg.replyTo, state.room);
+            if (msg.text) msg.text = await decryptText(msg.text, activeRoom);
+            if (msg.replyTo) msg.replyTo = await decryptText(msg.replyTo, activeRoom);
           } catch (error) {
             console.error("Message decryption failed", error);
             msg.text = "تعذر فك التشفير؛ تحقق من secretKey المستخدم لهذه الغرفة.";
             msg.replyTo = "";
           }
           if (state.room !== activeRoom) return;
-          renderMessage(msg, item.id);
+          renderMessage(msg, id);
         }
         $("chat-feed").scrollTop = $("chat-feed").scrollHeight;
       }, (error) => {
         console.error("Room message listener failed", error);
         setCloudStatus(false, "تعذر تحميل الرسائل");
-        showToast("تعذر تحميل رسائل الغرفة من Firebase", "error");
+        showToast(`تعذر تحميل الرسائل: ${error.code || "unknown"} — ${error.message}`, "error");
       });
       $("header-room-select").value = activeRoom;
     }
@@ -517,7 +518,7 @@
         $("reply-preview").classList.add("hidden");
       } catch (error) {
         console.error("Message send failed", error);
-        showToast("تعذر إرسال الرسالة المشفّرة إلى Firebase", "error");
+        showToast(`تعذر إرسال الرسالة المشفّرة إلى Firebase: ${error.code || "unknown"} — ${error.message}`, "error");
       }
     }
 
@@ -754,7 +755,7 @@
         }
       };
       pc.onicecandidate = (event) => {
-        if (!event.candidate || !state.cloudReady || !state.rtdb) return;
+        if (!event.candidate || !state.rtdb) return;
         const signal = call.peers.get(peerId);
         if (!signal) return;
         const candidatePath = `${signal.signalPath}/${signal.isOfferer ? "callerCandidates" : "answererCandidates"}`;
@@ -851,7 +852,7 @@
         setCallStatus("جاري الاتصال");
         return;
       }
-      if (!state.cloudReady || !state.rtdb) {
+      if (!state.rtdb) {
         showToast("تعذر الاتصال بـ Firebase Realtime Database", "error");
         return;
       }
@@ -983,9 +984,13 @@
     function initializeFirebase() {
       try {
         state.app = initializeApp(firebaseConfig);
-        state.db = getFirestore(state.app);
         state.rtdb = getDatabase(state.app);
         setCloudStatus(true, "السحابة متصلة");
+        state.auth = getAuth(state.app);
+        signInAnonymously(state.auth).catch((error) => {
+          console.error("Firebase anonymous authentication failed", error.code, error.message, error);
+          showToast(`تعذر تسجيل الدخول المجهول: ${error.code || "unknown"} — ${error.message}`, "error");
+        });
       } catch (error) {
         console.error("Firebase initialization failed", error);
         setCloudStatus(false, "Firebase غير مهيأ");
