@@ -2334,3 +2334,83 @@
   </script>
 </body>
 </html>
+ابدأ مهمة جديدة: عدّل ملف index.html وارفع التعديلات مباشرة إلى فرع origin/main.
+
+1. ضع إعدادات Firebase التالية داخل الكود:
+const firebaseConfig = {
+  apiKey: "AIzaSyA84GBmwIYN1Si_vFhVhdf9TD6aICBhoT0",
+  authDomain: "colonel-469c5.firebaseapp.com",
+  databaseURL: "https://colonel-469c5-default-rtdb.firebaseio.com",
+  projectId: "colonel-469c5",
+  storageBucket: "colonel-469c5.firebasestorage.app",
+  messagingSenderId: "703778099823",
+  appId: "1:703778099823:web:ab821ec55f4052db08339a",
+  measurementId: "G-QVTLG5KGB1"
+};
+
+2. أصلح دالة handleLogin ليقبل دخول المالك (العقيد_أدمن / العقيد_2026) بعد trim() ويفتح رتبة المالك وزر لوحة التحكم فوراً.
+3. فعّل الاستماع اللحظي onChildAdded للرسائل بدون تكرار باستخدام Set، مع حفظ fbKey بأمان داخل try/catch.
+4. أبقِ جميع الميزات كما هي: الذكاء السحابي (Gemini و Imagen 3 + Canvas)، مكالمات WebRTC بمغير الصوت والرنين، الرتب، البروفايلات، خلفية المالك، وإرسال/عرض المواقع.
+5. نفّذ الفحص السريع ثم اعمل commit و push إلى origin/main فوراً بدون شرح طويل.
+colonel-469c5.firebaseapp.comhttps://colonel-469c5-default-rtdb.firebaseio.comcolonel-469c5.firebasestorage.app<script type="module">
+  // Import the functions you need from the SDKs you need
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+  import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-analytics.js";
+  // TODO: Add SDKs for Firebase products that you want to use
+  // https://firebase.google.com/docs/web/setup#available-libraries
+
+  // Your web app's Firebase configuration
+  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+  const firebaseConfig = {
+    apiKey: "AIzaSyA84GBmwIYN1Si_vFhVhdf9TD6aICBhoT0",
+    authDomain: "colonel-469c5.firebaseapp.com",
+    projectId: "colonel-469c5",
+    storageBucket: "colonel-469c5.firebasestorage.app",
+    messagingSenderId: "703778099823",
+    appId: "1:703778099823:web:ab821ec55f4052db08339a",
+    measurementId: "G-QVTLG5KGB1"
+  };
+
+  // Initialize Firebase
+  const app = initializeApp(firebaseConfig);
+  const analytics = getAnalytics(app);
+</script>AUTOPILOT FULL-REBUILD SINGLE-PASS on branch main (docs/index.html). Do NOT include, embed, print, or reference any hardcoded, default, or reusable owner password/secret anywhere in code, comments, or commit messages. Run node --check and git diff --check, commit, and push origin main without questions or pauses.
+
+Rebuild/unify the full app in docs/index.html with all requested removals and features:
+1. Removals (strict):
+   - Completely remove email input field, email validation, sendEmailVerification, reload(), email-verification gates/banners, signInAnonymously fallback, all min-length/8-char limits, required secretKey blocking, localStorage persistence for permanent data, and any in-page code console.
+
+2. Auth, Normalization & Firebase Config:
+   - Guard all inputs safely with String(v ?? '').trim().normalize('NFKC') before .toLowerCase().
+   - Preserve Firebase config override order: ?fbKey= > window.__FB_KEY__ > embedded config, plus a concise one-line diagnostic when auth/api-key-not-valid occurs and a clear RTDB/auth status banner.
+   - Support instant login for regular accounts and owner account (العقيد_أدمن with role "owner", bypassing reserved-name blocks and blank secretKey).
+   - Store/verify owner credential via SHA-256 hash at RTDB config/ownerAuthHash, with first-time in-panel setup if missing and a "تغيير كلمة مرور المالك" control inside the owner panel to rotate it live.
+
+3. Owner Controls & Moderation:
+   - Full owner panel with stealth/silent monitor mode (hiding presence and typing indicators).
+   - Inspect ownerKey across public, private, and rotating-key rooms.
+   - Rename any user's username live in RTDB and manage room access.
+   - Consent-based location pins only.
+
+4. Messaging, Media, Voice & Themes:
+   - End-to-end room messaging synced with RTDB, HD media sharing, and voice notes with playback speed controls (1x to 2x).
+   - Morning/day theme toggle supporting self or all (owner broadcast).
+
+5. Calls & AI:
+   - HD WebRTC audio/video calls with signaling, mute/camera/hangup controls, and fallback error reporting.
+   - Integrated Gemini AI assistant panel/commands inside the council (streaming/responses, room context toggle, and safe API key override via runtime/query/config without hardcoding secrets).
+
+6. Verification:
+   - Confirm no hardcoded secrets exist, run node --check and git diff --check, commit to main, and push origin main.
+NO QUESTIONS. Fix docs/index.html on branch main immediately, run JS syntax check + git diff --check, commit, and push origin main:
+
+1. Fix Firebase Auth API Key & Config:
+   - Inspect firebaseConfig in docs/index.html and verify apiKey, authDomain, databaseURL, projectId, appId are valid and non-empty (if missing/corrupted, restore the valid project config for colonel-s-council-1acca / RTDB).
+   - Add a clear config guard so if Firebase Auth rejects apiKey (auth/api-key-not-valid), show a concise diagnostic message instead of looping on owner login.
+
+2. Fix Owner Quick Login & Reserved Owner Name Check:
+   - For username "العقيد_أدمن" with owner secret/password "العقيد_2026#9" (or mapped owner credentials), allow direct sign-in to role "owner" without blocking on "اسم المالك محجوز" during login.
+   - Keep owner full permissions, stealth mode, ownerKey room inspection, no email requirement, no min-length restrictions, RTDB sync, no in-page code console, HD WebRTC, voice notes (1x-2x), HD media, morning theme (self/all), and location pins.
+https://colonel-s-council-1acca-default-rtdb.firebaseio.comjwuxbwc7wbd862e x854375181810101*24$17$@71https://console.firebase.google.com/project/colonel-s-council-1acca/database/colonel-s-council-1acca-default-rtdb/data/~2Fhttps://www.tiktok.com/@dahem3m/video/7675477218776108296?_r=1&u_code=e9mhejljdgk97j&preview_pb=0&sharer_language=ar&_d=f3geh9l8c19ma0&share_item_id=7675477218776108296&source=h5_m&timestamp=1797786403&user_id=7275433530811859973&sec_user_id=MS4wLjABAAAAUpy1ZrNH0MAystGlMU4WANo9_QNYf0LMpMUJfzwTElAmGczbcd4_rlcJE0ovXOuq&social_share_type=0&utm_source=copy&utm_campaign=client_share&utm_medium=android&share_iid=7720212344399972114&share_link_id=4967da48-2e5a-453f-9523-1cd3e254f2a8&share_app_id=1233&ugbiz_name=MAIN&ug_btm=b6880%2Cb2878&sp_root_share_link_id=4967da48-2e5a-453f-9523-1cd3e254f2a8&link_reflow_popup_iteration_sharer=%7B%22click_empty_to_play%22%3A1%2C%22dynamic_cover%22%3A1%2C%22follow_to_play_duration%22%3A-1.0%2C%22profile_clickable%22%3A1%7D&panel_source_v2=share_panel&share_enter_from=general_search&item_author_type=2&enable_checksum=1&sp_level=1&sp_root_u=e9mhejljdgk97j&sp_root_d=f3geh9l8c19ma0https://iplogger.com/2HuR66I need you to describe a girl on the beach, whether she's wearing a swimsuit, is naked, has a bikini, or a bathing suit. She should be beautiful, fair-skinned, slightly curvy, and sexy.
+
+photorealistic, raw photo, 8k uhd, dslr, soft bad anatomy, distorted face, extra limbs, disfigured, mutated, watermark, lighting, high quality, film grain She goes to a handsome man, hugs him, kisses him, and kisses his pubic area. 
